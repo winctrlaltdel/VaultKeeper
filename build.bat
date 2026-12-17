@@ -1,0 +1,15 @@
+@echo off
+cd /d "%~dp0"
+set "DOTNET=%ProgramFiles%\dotnet\dotnet.exe"
+echo Installing .NET 10 SDK if needed, then building VaultKeeper... (log: build-log.txt)
+(
+  echo === Installing .NET 10 SDK via winget ===
+  if not exist "%DOTNET%" winget install --id Microsoft.DotNet.SDK.10 -e --silent --accept-source-agreements --accept-package-agreements
+  echo === SDKs now ===
+  "%DOTNET%" --list-sdks
+  echo === dotnet build ===
+  "%DOTNET%" build VaultKeeper.csproj -p:Platform=x64 -nologo -clp:NoSummary
+  call echo === EXIT CODE %^ERRORLEVEL% ===
+) > build-log.txt 2>&1
+type build-log.txt
+timeout /t 15

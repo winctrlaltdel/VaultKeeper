@@ -1,0 +1,923 @@
+using System.Diagnostics;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
+using VaultKeeper.Helpers;
+using VaultKeeper.Models;
+using VaultKeeper.Services;
+using Windows.Storage.Pickers;
+
+namespace VaultKeeper.Views;
+
+public sealed partial class VaultPage : Page
+{
+    private const string HiddenPassword = "••••••••••";
+
+    private readonly VaultService _vault = VaultService.Instance;
+
+    private List<VaultFolder> _folders = new();
+    private List<VaultEntry> _entries = new();
+    private List<FolderNavItem> _navItems = new();
+    private FolderNavItem? _currentNav;
+
+    private VaultEntry? _selected;       // entry shown in the read-only view
+    private VaultEntry? _editingEntry;   // entry being edited (null = creating a new one)
+    private EntryData _draft = new();    // working copy for the edit form
+    private bool _isEditing;
+
+    private bool _suppressSelection;
+    private bool _suppressSearch;
+    private DispatcherQueueTimer? _toastTimer;
+
+    public VaultPage()
+    {
+        InitializeComponent();
+        GlyphGrid.ItemsSource = IconCatalog.Glyphs;
+        ColorGrid.ItemsSource = IconCatalog.Colors;
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        Reload(FolderNavItem.AllKey, null);
+    }
+
+    // =====================================================================
+    // Loading and list building
+    // =====================================================================
+
+    private void Reload(string? navKey = null, string? selectEntryId = null)
+    {
+        _folders = _vault.GetFolders();
+        _entries = _vault.GetEntries();
+        BuildNav(navKey ?? _currentNav?.Key ?? FolderNavItem.AllKey);
+        RefreshEntries(selectEntryId ?? _selected?.Id);
+    }
+
+    private bool IsUnfiled(VaultEntry e) => e.FolderId is null || _folders.All(f => f.Id != e.FolderId);
+
+    private void BuildNav(string selectKey)
+    {
+        _navItems = new List<FolderNavItem>
+        {
+            new() { Kind = NavKind.All, Name = "All items", Glyph = "\uE71D", Count = _entries.Count },
+            new() { Kind = NavKind.Attention, Name = "Expiring / expired", Glyph = "\uE823", Count = _entries.Count(e => e.NeedsAttention) },
+            new() { Kind = NavKind.Unfiled, Name = "No folder", Glyph = "\uE8A5", Count = _entries.Count(IsUnfiled) },
+        };
+        foreach (var folder in _folders)
+        {
+            _navItems.Add(new FolderNavItem
+            {
+                Kind = NavKind.Folder,
+                FolderId = folder.Id,
+                Name = folder.Name,
+                Glyph = "\uE8B7",
+                Count = _entries.Count(e => e.FolderId == folder.Id),
+            });
+        }
+
+        _suppressSelection = true;
+        FoldersList.ItemsSource = _navItems;
+        _currentNav = _navItems.FirstOrDefault(n => n.Key == selectKey) ?? _navItems[0];
+        FoldersList.SelectedItem = _currentNav;
+        _suppressSelection = false;
+
+        bool isFolder = _currentNav.Kind == NavKind.Folder;
+        RenameFolderButton.IsEnabled = isFolder;
+        DeleteFolderButton.IsEnabled = isFolder;
+    }
+
+    private void RefreshEntries(string? selectEntryId)
+    {
+        var query = SearchBox.Text?.Trim() ?? "";
+        var nav = _currentNav ?? _navItems[0];
+        List<EntryGroup> groups;
+
+        if (query.Length > 0)
+        {
+            ListHeader.Text = "Search results";
+            groups = GroupByFolder(_entries.Where(e => e.Matches(query)));
+        }
+        else
+        {
+            ListHeader.Text = nav.Name;
+            groups = nav.Kind switch
+            {
+                NavKind.All => GroupByFolder(_entries),
+                NavKind.Attention => new List<EntryGroup>
+                {
+                    new("Expired", Sorted(_entries.Where(e => e.ExpiryState == ExpiryState.Expired))),
+                    new($"Expiring within {VaultEntry.ExpiringSoonDays} days", Sorted(_entries.Where(e => e.ExpiryState == ExpiryState.Soon))),
+                },
+                NavKind.Unfiled => new List<EntryGroup> { new("No folder", Sorted(_entries.Where(IsUnfiled))) },
+                _ => new List<EntryGroup> { new(nav.Name, Sorted(_entries.Where(e => e.FolderId == nav.FolderId))) },
+            };
+            groups.RemoveAll(g => g.Count == 0);
+        }
+
+        int total = groups.Sum(g => g.Count);
+        ListCount.Text = total == 1 ? "1 entry" : $"{total} entries";
+        EmptyListText.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyListText.Text = query.Length > 0
+            ? "No entries match your search."
+            : "Nothing here yet. Select \"New entry\" to add one.";
+
+        var selected = selectEntryId is null ? null : groups.SelectMany(g => g).FirstOrDefault(e => e.Id == selectEntryId);
+
+        _suppressSelection = true;
+        var source = new CollectionViewSource { IsSourceGrouped = true, Source = groups };
+        EntriesList.ItemsSource = source.View;
+        EntriesList.SelectedItem = selected;
+        _suppressSelection = false;
+
+        if (!_isEditing)
+        {
+            if (selected is not null) ShowEntry(selected);
+            else ShowEmptyDetail();
+        }
+    }
+
+    private List<EntryGroup> GroupByFolder(IEnumerable<VaultEntry> entries)
+    {
+        var groups = new List<EntryGroup>();
+        var list = entries.ToList();
+        foreach (var folder in _folders)
+        {
+            var inFolder = list.Where(e => e.FolderId == folder.Id).ToList();
+            if (inFolder.Count > 0) groups.Add(new EntryGroup(folder.Name, Sorted(inFolder)));
+        }
+        var unfiled = list.Where(IsUnfiled).ToList();
+        if (unfiled.Count > 0) groups.Add(new EntryGroup("No folder", Sorted(unfiled)));
+        return groups;
+    }
+
+    private static IEnumerable<VaultEntry> Sorted(IEnumerable<VaultEntry> entries) =>
+        entries.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase);
+
+    private string FolderName(string? folderId) =>
+        folderId is null ? "No folder" : _folders.FirstOrDefault(f => f.Id == folderId)?.Name ?? "No folder";
+
+    // =====================================================================
+    // List / folder / search events
+    // =====================================================================
+
+    private void FoldersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelection || FoldersList.SelectedItem is not FolderNavItem nav) return;
+        _currentNav = nav;
+        RenameFolderButton.IsEnabled = DeleteFolderButton.IsEnabled = nav.Kind == NavKind.Folder;
+
+        if (!string.IsNullOrEmpty(SearchBox.Text))
+        {
+            _suppressSearch = true;
+            SearchBox.Text = "";
+            _suppressSearch = false;
+        }
+        RefreshEntries(_isEditing ? null : _selected?.Id);
+    }
+
+    private void EntriesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSelection || EntriesList.SelectedItem is not VaultEntry entry) return;
+        _isEditing = false; // picking another entry abandons an unsaved edit
+        ShowEntry(entry);
+    }
+
+    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (_suppressSearch) return;
+        RefreshEntries(_isEditing ? null : _selected?.Id);
+    }
+
+    private void FocusSearch_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        SearchBox.Focus(FocusState.Keyboard);
+        args.Handled = true;
+    }
+
+    // =====================================================================
+    // Read-only view
+    // =====================================================================
+
+    private void ShowEmptyDetail()
+    {
+        _selected = null;
+        EmptyDetail.Visibility = Visibility.Visible;
+        ViewPanel.Visibility = Visibility.Collapsed;
+        EditPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowEntry(VaultEntry entry)
+    {
+        _selected = entry;
+        var d = entry.Data;
+
+        EmptyDetail.Visibility = Visibility.Collapsed;
+        EditPanel.Visibility = Visibility.Collapsed;
+        ViewPanel.Visibility = Visibility.Visible;
+
+        SetIcon(ViewIconBackground, ViewIconGlyph, ViewIconImage, d);
+        ViewTitle.Text = entry.Title;
+        ViewFolder.Text = FolderName(entry.FolderId);
+
+        UsernameRow.Visibility = Vis(d.Username.Length > 0);
+        ViewUsername.Text = d.Username;
+
+        PasswordRow.Visibility = Vis(d.Password.Length > 0);
+        RevealToggle.IsChecked = false;
+        UpdatePasswordView();
+
+        UrlRow.Visibility = Vis(d.Url.Length > 0);
+        ViewUrl.Content = d.Url;
+
+        TagsRow.Visibility = Vis(d.Tags.Count > 0);
+        ViewTags.Text = string.Join("    ", d.Tags.Select(t => "#" + t));
+
+        NotesRow.Visibility = Vis(d.Notes.Length > 0);
+        ViewNotes.Text = d.Notes;
+
+        switch (entry.ExpiryState)
+        {
+            case ExpiryState.Expired:
+                ViewExpiryBar.Severity = InfoBarSeverity.Error;
+                ViewExpiryBar.Title = "Password expired";
+                ViewExpiryBar.Message = $"This password expired on {d.ExpiresOn:D}. Time to change it.";
+                ViewExpiryBar.IsOpen = true;
+                break;
+            case ExpiryState.Soon:
+                var days = d.ExpiresOn!.Value.DayNumber - DateOnly.FromDateTime(DateTime.Today).DayNumber;
+                ViewExpiryBar.Severity = InfoBarSeverity.Warning;
+                ViewExpiryBar.Title = "Expires soon";
+                ViewExpiryBar.Message = $"Expires on {d.ExpiresOn:D} ({days} day{(days == 1 ? "" : "s")} from now).";
+                ViewExpiryBar.IsOpen = true;
+                break;
+            case ExpiryState.Ok:
+                ViewExpiryBar.Severity = InfoBarSeverity.Informational;
+                ViewExpiryBar.Title = "Expiration";
+                ViewExpiryBar.Message = $"Expires on {d.ExpiresOn:D}.";
+                ViewExpiryBar.IsOpen = true;
+                break;
+            default:
+                ViewExpiryBar.IsOpen = false;
+                break;
+        }
+
+        ViewMeta.Text = $"Created {Formatting.LocalTime(entry.CreatedUtc)}  ·  Last modified {Formatting.LocalTime(entry.UpdatedUtc)}";
+    }
+
+    private void UpdatePasswordView()
+    {
+        bool reveal = RevealToggle.IsChecked == true;
+        var password = _selected?.Data.Password ?? "";
+        ViewPassword.Text = reveal ? password : HiddenPassword;
+        ViewPassword.FontFamily = reveal ? new FontFamily("Consolas") : FontFamily.XamlAutoFontFamily;
+        ViewPassword.IsTextSelectionEnabled = reveal;
+        RevealGlyph.Glyph = reveal ? "\uED1A" : "\uE7B3";
+    }
+
+    private void RevealToggle_Changed(object sender, RoutedEventArgs e) => UpdatePasswordView();
+
+    private void CopyUsername_Click(object sender, RoutedEventArgs e) => CopyUsername(_selected);
+    private void CopyPassword_Click(object sender, RoutedEventArgs e) => CopyPassword(_selected);
+    private void CopyUrl_Click(object sender, RoutedEventArgs e) => CopyUrl(_selected);
+    private void OpenUrl_Click(object sender, RoutedEventArgs e) => _ = OpenUrlAsync(_selected);
+    private void History_Click(object sender, RoutedEventArgs e) => _ = ShowHistoryAsync(_selected);
+    private void DeleteEntry_Click(object sender, RoutedEventArgs e) => _ = DeleteEntryAsync(_selected);
+
+    private void CopyUsername(VaultEntry? entry)
+    {
+        if (entry is null) return;
+        ClipboardService.Copy(entry.Data.Username);
+        ShowToast("Username copied.");
+    }
+
+    private void CopyPassword(VaultEntry? entry)
+    {
+        if (entry is null) return;
+        ClipboardService.CopySecret(entry.Data.Password, DispatcherQueue);
+        ShowToast($"Password copied. The clipboard clears in {ClipboardService.SecretLifetime.TotalSeconds:0} seconds.");
+    }
+
+    private void CopyUrl(VaultEntry? entry)
+    {
+        if (entry is null) return;
+        ClipboardService.Copy(entry.Data.Url);
+        ShowToast("URL copied.");
+    }
+
+    private async Task OpenUrlAsync(VaultEntry? entry)
+    {
+        var uri = UrlHelper.ToWebUri(entry?.Data.Url ?? "");
+        if (uri is null)
+        {
+            ShowToast("That doesn't look like a web address, so it can't be opened.", InfoBarSeverity.Warning);
+            return;
+        }
+        await Windows.System.Launcher.LaunchUriAsync(uri);
+    }
+
+    private async Task ShowHistoryAsync(VaultEntry? entry)
+    {
+        if (entry is null) return;
+        var events = _vault.GetHistory(entry.Id);
+
+        var panel = new StackPanel { Spacing = 14 };
+        foreach (var ev in events)
+        {
+            var item = new StackPanel { Spacing = 2 };
+            item.Children.Add(new TextBlock
+            {
+                Text = ev.Action,
+                Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            });
+            if (!string.IsNullOrEmpty(ev.Details))
+            {
+                item.Children.Add(new TextBlock { Text = ev.Details, TextWrapping = TextWrapping.Wrap });
+            }
+            item.Children.Add(new TextBlock
+            {
+                Text = Formatting.LocalTime(ev.TimestampUtc),
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Opacity = 0.7,
+            });
+            panel.Children.Add(item);
+        }
+        if (events.Count == 0)
+        {
+            panel.Children.Add(new TextBlock { Text = "No history recorded." });
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = $"Log: {entry.Title}",
+            Content = new ScrollViewer { Content = panel, MaxHeight = 440, Padding = new Thickness(0, 0, 16, 0) },
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        await dialog.ShowAsync();
+    }
+
+    private async Task DeleteEntryAsync(VaultEntry? entry)
+    {
+        if (entry is null) return;
+        var dialog = new ContentDialog
+        {
+            Title = "Delete this entry?",
+            Content = $"\"{entry.Title}\" and its log will be permanently deleted. This can't be undone.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        _vault.DeleteEntry(entry.Id);
+        if (_selected?.Id == entry.Id) _selected = null;
+        if (_editingEntry?.Id == entry.Id) { _isEditing = false; _editingEntry = null; }
+        Reload();
+        ShowToast("Entry deleted.");
+    }
+
+    // =====================================================================
+    // Create / edit
+    // =====================================================================
+
+    private void NewEntry_Click(object sender, RoutedEventArgs e) => BeginEdit(null);
+
+    private void Edit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selected is not null) BeginEdit(_selected);
+    }
+
+    private void BeginEdit(VaultEntry? entry)
+    {
+        _isEditing = true;
+        _editingEntry = entry;
+        _draft = entry?.Data.Clone() ?? new EntryData();
+
+        EditHeader.Text = entry is null ? "New entry" : "Edit entry";
+        TitleBox.Text = _draft.Title;
+        UsernameBox.Text = _draft.Username;
+        PasswordField.Password = _draft.Password;
+        EditRevealToggle.IsChecked = false;
+        PasswordField.PasswordRevealMode = PasswordRevealMode.Hidden;
+        UrlBox.Text = _draft.Url;
+        TagsBox.Text = string.Join(", ", _draft.Tags);
+        NotesBox.Text = _draft.Notes;
+
+        // Set the date before the toggle so the Toggled handler doesn't overwrite it.
+        ExpiresPicker.Date = _draft.ExpiresOn is DateOnly d ? new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue)) : null;
+        ExpiresToggle.IsOn = _draft.ExpiresEnabled;
+        ExpiresPicker.IsEnabled = _draft.ExpiresEnabled;
+
+        var choices = new List<FolderChoice> { new(null, "No folder") };
+        choices.AddRange(_folders.Select(f => new FolderChoice(f.Id, f.Name)));
+        FolderCombo.ItemsSource = choices;
+        var folderId = entry is not null
+            ? entry.FolderId
+            : (_currentNav?.Kind == NavKind.Folder ? _currentNav.FolderId : null);
+        FolderCombo.SelectedItem = choices.FirstOrDefault(c => c.Id == folderId) ?? choices[0];
+
+        ValidationText.Visibility = Visibility.Collapsed;
+        UpdateEditIcon();
+
+        EmptyDetail.Visibility = Visibility.Collapsed;
+        ViewPanel.Visibility = Visibility.Collapsed;
+        EditPanel.Visibility = Visibility.Visible;
+        DetailScroller.ChangeView(null, 0, null, true);
+        TitleBox.Focus(FocusState.Programmatic);
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        var title = TitleBox.Text.Trim();
+        if (title.Length == 0)
+        {
+            ShowValidation("Please enter a name/title.");
+            TitleBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        DateOnly? expiresOn = ExpiresPicker.Date is DateTimeOffset picked ? DateOnly.FromDateTime(picked.Date) : null;
+        if (ExpiresToggle.IsOn && expiresOn is null)
+        {
+            ShowValidation("Pick an expiration date, or turn expiration off.");
+            return;
+        }
+
+        _draft.Title = title;
+        _draft.Username = UsernameBox.Text.Trim();
+        _draft.Password = PasswordField.Password;
+        _draft.Url = UrlBox.Text.Trim();
+        _draft.Tags = ParseTags(TagsBox.Text);
+        _draft.Notes = NotesBox.Text.TrimEnd();
+        _draft.ExpiresEnabled = ExpiresToggle.IsOn;
+        _draft.ExpiresOn = ExpiresToggle.IsOn ? expiresOn : null;
+        var folderId = (FolderCombo.SelectedItem as FolderChoice)?.Id;
+
+        string id;
+        try
+        {
+            if (_editingEntry is null)
+            {
+                id = _vault.CreateEntry(_draft, folderId).Id;
+                ShowToast("Entry created.");
+            }
+            else
+            {
+                id = _editingEntry.Id;
+                ShowToast(_vault.UpdateEntry(_editingEntry, _draft, folderId) ? "Changes saved." : "No changes to save.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowValidation("Couldn't save: " + ex.Message);
+            return;
+        }
+
+        _isEditing = false;
+        _editingEntry = null;
+        Reload(null, id);
+
+        // If the saved entry isn't visible in the current folder/search, jump to "All items".
+        if (EntriesList.SelectedItem is not VaultEntry shown || shown.Id != id)
+        {
+            _suppressSearch = true;
+            SearchBox.Text = "";
+            _suppressSearch = false;
+            Reload(FolderNavItem.AllKey, id);
+        }
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        _isEditing = false;
+        var back = _editingEntry ?? _selected;
+        _editingEntry = null;
+        if (back is not null) ShowEntry(back);
+        else ShowEmptyDetail();
+    }
+
+    private static List<string> ParseTags(string text) =>
+        text.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(t => t.TrimStart('#').Trim())
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+    private void ShowValidation(string message)
+    {
+        ValidationText.Text = message;
+        ValidationText.Visibility = Visibility.Visible;
+    }
+
+    private void EditRevealToggle_Changed(object sender, RoutedEventArgs e) =>
+        PasswordField.PasswordRevealMode = EditRevealToggle.IsChecked == true ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
+
+    private void Generate_Click(object sender, RoutedEventArgs e)
+    {
+        PasswordField.Password = PasswordGenerator.Generate(20);
+        EditRevealToggle.IsChecked = true; // show what was generated
+    }
+
+    private void ExpiresToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        ExpiresPicker.IsEnabled = ExpiresToggle.IsOn;
+        if (ExpiresToggle.IsOn && ExpiresPicker.Date is null)
+        {
+            ExpiresPicker.Date = DateTimeOffset.Now.Date.AddDays(90);
+        }
+    }
+
+    // ---- icon picker ----
+
+    private void GlyphGrid_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not IconOption option) return;
+        _draft.IconGlyph = option.Glyph;
+        _draft.CustomIcon = null;
+        UpdateEditIcon();
+    }
+
+    private void ColorGrid_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not ColorOption option) return;
+        _draft.IconColor = option.Hex;
+        UpdateEditIcon();
+    }
+
+    private async void PickImage_Click(object sender, RoutedEventArgs e)
+    {
+        IconFlyout.Hide();
+
+        var picker = new FileOpenPicker
+        {
+            ViewMode = PickerViewMode.Thumbnail,
+            SuggestedStartLocation = PickerLocationId.PicturesLibrary,
+        };
+        foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".ico" })
+        {
+            picker.FileTypeFilter.Add(ext);
+        }
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
+
+        var file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+
+        var bytes = await File.ReadAllBytesAsync(file.Path);
+        if (bytes.Length > ImageUtil.MaxCustomIconBytes)
+        {
+            ShowToast("That image is larger than 512 KB. Please choose a smaller one.", InfoBarSeverity.Warning);
+            return;
+        }
+        if (ImageUtil.FromBytes(bytes, 64) is null)
+        {
+            ShowToast("That file couldn't be read as an image.", InfoBarSeverity.Warning);
+            return;
+        }
+
+        _draft.CustomIcon = bytes;
+        UpdateEditIcon();
+    }
+
+    private void RemoveImage_Click(object sender, RoutedEventArgs e)
+    {
+        _draft.CustomIcon = null;
+        UpdateEditIcon();
+    }
+
+    private void UpdateEditIcon()
+    {
+        SetIcon(EditIconBackground, EditIconGlyph, EditIconImage, _draft);
+        RemoveImageButton.IsEnabled = _draft.CustomIcon is { Length: > 0 };
+    }
+
+    private static void SetIcon(Border background, FontIcon glyph, Image image, EntryData data)
+    {
+        background.Background = new SolidColorBrush(ColorUtil.Parse(data.IconColor));
+        glyph.Glyph = data.IconGlyph;
+        if (data.CustomIcon is { Length: > 0 } bytes)
+        {
+            image.Source = ImageUtil.FromBytes(bytes, 128);
+            image.Visibility = Visibility.Visible;
+            background.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            image.Source = null;
+            image.Visibility = Visibility.Collapsed;
+            background.Visibility = Visibility.Visible;
+        }
+    }
+
+    // =====================================================================
+    // Folders
+    // =====================================================================
+
+    private void AddFolder_Click(object sender, RoutedEventArgs e) => _ = AddFolderAsync();
+
+    private void RenameFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentNav is { Kind: NavKind.Folder } nav) _ = RenameFolderAsync(nav);
+    }
+
+    private void DeleteFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentNav is { Kind: NavKind.Folder } nav) _ = DeleteFolderAsync(nav);
+    }
+
+    private async Task AddFolderAsync()
+    {
+        var name = await PromptAsync("New folder", "", "Create");
+        if (name is null) return;
+        var folder = _vault.AddFolder(name);
+        Reload(FolderNavItem.KeyFor(folder.Id), null);
+    }
+
+    private async Task RenameFolderAsync(FolderNavItem nav)
+    {
+        if (nav.FolderId is not string folderId) return;
+        var name = await PromptAsync("Rename folder", nav.Name, "Rename");
+        if (name is null) return;
+        _vault.RenameFolder(folderId, name);
+        Reload(nav.Key, null);
+    }
+
+    private async Task DeleteFolderAsync(FolderNavItem nav)
+    {
+        if (nav.FolderId is not string folderId) return;
+        var dialog = new ContentDialog
+        {
+            Title = $"Delete folder \"{nav.Name}\"?",
+            Content = "The folder is removed. Its entries are kept and moved to \"No folder\".",
+            PrimaryButtonText = "Delete folder",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        _vault.DeleteFolder(folderId);
+        bool wasCurrent = _currentNav?.Key == nav.Key;
+        Reload(wasCurrent ? FolderNavItem.AllKey : null, _selected?.Id);
+    }
+
+    private async Task<string?> PromptAsync(string title, string initial, string primaryText)
+    {
+        var box = new TextBox { Text = initial, PlaceholderText = "Folder name", MaxLength = 80 };
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = box,
+            PrimaryButtonText = primaryText,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = initial.Trim().Length > 0,
+            XamlRoot = XamlRoot,
+        };
+        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.Text.Trim().Length > 0;
+        dialog.Opened += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary ? box.Text.Trim() : null;
+    }
+
+    // =====================================================================
+    // Top bar actions
+    // =====================================================================
+
+    private void Lock_Click(object sender, RoutedEventArgs e) => App.MainWindow!.LockVault();
+
+    private void OpenDataFolder_Click(object sender, RoutedEventArgs e)
+    {
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_vault.DataFolder}\"") { UseShellExecute = true });
+    }
+
+    private async void ChangeCredential_Click(object sender, RoutedEventArgs e)
+    {
+        bool currentIsPin = _vault.CurrentCredentialType == CredentialType.Pin;
+
+        var current = new PasswordBox { Header = currentIsPin ? "Current PIN" : "Current password" };
+        var type = new RadioButtons
+        {
+            Header = "New unlock method",
+            Items = { "PIN (4–8 digits)", "Password (8+ characters)" },
+            SelectedIndex = currentIsPin ? 0 : 1,
+        };
+        var newSecret = new PasswordBox { Header = "New PIN / password", MaxLength = currentIsPin ? CredentialRules.PinMax : 0 };
+        var confirm = new PasswordBox { Header = "Confirm new PIN / password", MaxLength = newSecret.MaxLength };
+        var error = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+            Foreground = new SolidColorBrush(ColorUtil.Parse("#C42B1C")),
+        };
+        type.SelectionChanged += (_, _) =>
+        {
+            newSecret.MaxLength = confirm.MaxLength = type.SelectedIndex == 0 ? CredentialRules.PinMax : 0;
+            newSecret.Password = confirm.Password = "";
+        };
+
+        var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
+        panel.Children.Add(current);
+        panel.Children.Add(type);
+        panel.Children.Add(newSecret);
+        panel.Children.Add(confirm);
+        panel.Children.Add(error);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Change PIN or password",
+            Content = panel,
+            PrimaryButtonText = "Change",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            var deferral = args.GetDeferral();
+            try
+            {
+                var newType = type.SelectedIndex == 0 ? CredentialType.Pin : CredentialType.Password;
+                var problem = CredentialRules.Validate(newType, newSecret.Password, confirm.Password);
+                if (problem is null)
+                {
+                    dialog.IsPrimaryButtonEnabled = false;
+                    bool ok = await _vault.ChangeCredentialAsync(current.Password, newSecret.Password, newType);
+                    dialog.IsPrimaryButtonEnabled = true;
+                    if (!ok) problem = currentIsPin ? "Your current PIN is incorrect." : "Your current password is incorrect.";
+                }
+                if (problem is not null)
+                {
+                    error.Text = problem;
+                    error.Visibility = Visibility.Visible;
+                    args.Cancel = true;
+                }
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            ShowToast("Unlock method updated.");
+        }
+    }
+
+    // =====================================================================
+    // Right-click / context menus (also Shift+F10 and the keyboard Menu key)
+    // =====================================================================
+
+    private void FoldersList_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        var nav = ItemFromSource<FolderNavItem>(args.OriginalSource);
+        if (nav is not null && !ReferenceEquals(FoldersList.SelectedItem, nav))
+        {
+            FoldersList.SelectedItem = nav;
+        }
+
+        var menu = new MenuFlyout();
+        menu.Items.Add(MenuItem("New folder", "\uE8F4", () => _ = AddFolderAsync()));
+
+        if (nav is not null)
+        {
+            var target = nav;
+            menu.Items.Add(MenuItem(
+                target.Kind == NavKind.Folder ? $"New entry in \"{target.Name}\"" : "New entry",
+                "\uE710",
+                () => { _currentNav = target; BeginEdit(null); }));
+        }
+
+        if (nav is { Kind: NavKind.Folder } folder)
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MenuItem("Rename folder", "\uE8AC", () => _ = RenameFolderAsync(folder)));
+            menu.Items.Add(MenuItem("Delete folder", "\uE74D", () => _ = DeleteFolderAsync(folder)));
+        }
+
+        ShowContextMenu(menu, sender, args);
+    }
+
+    private void EntriesList_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
+    {
+        var menu = new MenuFlyout();
+        menu.Items.Add(MenuItem("New entry", "\uE710", () => BeginEdit(null)));
+
+        if (ItemFromSource<VaultEntry>(args.OriginalSource) is VaultEntry entry)
+        {
+            if (!ReferenceEquals(EntriesList.SelectedItem, entry))
+            {
+                EntriesList.SelectedItem = entry; // shows it in the detail pane
+            }
+
+            var d = entry.Data;
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MenuItem("Edit", "\uE70F", () => BeginEdit(entry)));
+            menu.Items.Add(MenuItem("Clone", "\uE8C8", () => CloneEntry(entry)));
+
+            var move = new MenuFlyoutSubItem { Text = "Move to folder", Icon = new FontIcon { Glyph = "\uE8DE" } };
+            var unfiled = MenuItem("No folder", "\uE8A5", () => MoveEntry(entry, null), enabled: !IsUnfiled(entry));
+            move.Items.Add(unfiled);
+            if (_folders.Count > 0) move.Items.Add(new MenuFlyoutSeparator());
+            foreach (var f in _folders)
+            {
+                var folderId = f.Id;
+                move.Items.Add(MenuItem(f.Name, "\uE8B7", () => MoveEntry(entry, folderId), enabled: entry.FolderId != f.Id));
+            }
+            menu.Items.Add(move);
+
+            if (d.Username.Length > 0 || d.Password.Length > 0 || d.Url.Length > 0)
+            {
+                menu.Items.Add(new MenuFlyoutSeparator());
+                if (d.Username.Length > 0) menu.Items.Add(MenuItem("Copy username", "\uE77B", () => CopyUsername(entry)));
+                if (d.Password.Length > 0) menu.Items.Add(MenuItem("Copy password", "\uE8D7", () => CopyPassword(entry)));
+                if (d.Url.Length > 0)
+                {
+                    menu.Items.Add(MenuItem("Copy URL", "\uE71B", () => CopyUrl(entry)));
+                    menu.Items.Add(MenuItem("Open website", "\uE774", () => _ = OpenUrlAsync(entry)));
+                }
+            }
+
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MenuItem("View log", "\uE81C", () => _ = ShowHistoryAsync(entry)));
+            menu.Items.Add(MenuItem("Delete", "\uE74D", () => _ = DeleteEntryAsync(entry)));
+        }
+
+        ShowContextMenu(menu, sender, args);
+    }
+
+    private void CloneEntry(VaultEntry entry)
+    {
+        var copy = entry.Data.Clone();
+        copy.Title = entry.Title + " (copy)";
+        var created = _vault.CreateEntry(copy, entry.FolderId, $"Cloned from \"{entry.Title}\"");
+        _isEditing = false;
+        Reload(null, created.Id);
+        ShowToast($"Created \"{copy.Title}\".");
+    }
+
+    private void MoveEntry(VaultEntry entry, string? folderId)
+    {
+        if (entry.FolderId == folderId) return;
+        _vault.UpdateEntry(entry, entry.Data, folderId);
+        if (_editingEntry?.Id == entry.Id) { _isEditing = false; _editingEntry = null; }
+        Reload(null, entry.Id);
+        ShowToast($"Moved to \"{FolderName(folderId)}\".");
+    }
+
+    private static MenuFlyoutItem MenuItem(string text, string glyph, Action action, bool enabled = true)
+    {
+        var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, IsEnabled = enabled };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private static T? ItemFromSource<T>(object? source) where T : class =>
+        (source as FrameworkElement)?.DataContext as T;
+
+    private static void ShowContextMenu(MenuFlyout menu, UIElement target, ContextRequestedEventArgs args)
+    {
+        if (args.TryGetPosition(target, out var point))
+        {
+            menu.ShowAt(target, point);
+        }
+        else if (args.OriginalSource is FrameworkElement source)
+        {
+            menu.ShowAt(source); // opened from the keyboard: anchor to the focused item
+        }
+        else if (target is FrameworkElement element)
+        {
+            menu.ShowAt(element);
+        }
+        args.Handled = true;
+    }
+
+    // =====================================================================
+    // Helpers
+    // =====================================================================
+
+    private static Visibility Vis(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void ShowToast(string message, InfoBarSeverity severity = InfoBarSeverity.Success)
+    {
+        Toast.Message = message;
+        Toast.Severity = severity;
+        Toast.IsOpen = true;
+
+        if (_toastTimer is null)
+        {
+            _toastTimer = DispatcherQueue.CreateTimer();
+            _toastTimer.Interval = TimeSpan.FromSeconds(3.5);
+            _toastTimer.IsRepeating = false;
+            _toastTimer.Tick += (_, _) => Toast.IsOpen = false;
+        }
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+}

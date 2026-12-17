@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+*.user
+*.db
+*.db-journal
+build-log.txt
+run-log.txt
