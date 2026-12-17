@@ -1,14 +1,48 @@
 # VaultKeeper
 
-**Version b1.0** (first beta, December 2026)
-
-## Changelog
-
-### b1.0
-- First beta: encrypted local vault (PIN or password), folders, entries with tags, expiration, notes, icons and a change log.
-- Right-click menus. Folder list: new folder, new entry in a folder, rename, delete. Entry list: new, edit, clone, move to folder, copy username, password or URL, open website, view log, delete.
-
 A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
+
+**Current version: b1.0** (beta)
+
+## Patch notes
+
+### b1.0 — First beta (December 17, 2026)
+
+The first public beta of VaultKeeper. Everything is stored and encrypted locally on your PC, with no account, cloud or sync.
+
+#### New
+- **Encrypted vault.** Unlock with a 4–8 digit PIN or a password of 8+ characters, chosen on first run. You can change it later from the ⋯ menu.
+- **Folders.** Create, rename and delete folders. Built-in views: *All items* (grouped by folder), *Expiring / expired* and *No folder*.
+- **Entries.** Name/title, username, password, URL, tags, notes, an optional expiration date and an icon.
+- **Read-only by default.** Selecting an entry shows it read-only. Use **Edit** (Ctrl+E) to change it.
+- **Entry log.** The **Log** button shows when the entry was created, when its password changed, which fields were updated, expiration changes and folder moves.
+- **Icons.** 30 built-in icons in 12 colors, or your own image (up to 512 KB).
+- **Search.** Matches name, username, URL and tags. `#tag` searches tags only.
+- **Expiration warnings.** Entries expiring within 14 days get a badge and a warning.
+- **Password generator.** 20 random characters, with at least one of each character type.
+- **Right-click menus.**
+  - Folder list: new folder, new entry in a folder, rename folder, delete folder.
+  - Entry list: new entry, edit, clone, move to folder, copy username, password or URL, open website, view log, delete.
+- **Keyboard shortcuts.** Ctrl+N new entry · Ctrl+F search · Ctrl+E edit · Ctrl+S save · Esc cancel · Ctrl+L lock · Shift+F10 context menu.
+
+#### Security
+- Your PIN or password is never stored. It's run through PBKDF2-SHA256 (600,000 iterations) to unlock a random 256-bit vault key.
+- All entry data is encrypted with AES-256-GCM, including titles, tags, notes, icons, folder names and logs.
+- The vault key is also protected with Windows DPAPI, so a copied vault file can't be opened under another Windows account or PC.
+- Auto-lock after 5 minutes of inactivity.
+- Copied passwords are kept out of Windows clipboard history and cleared after 30 seconds.
+- After 5 wrong unlock attempts, the lock screen makes you wait before trying again, starting at 30 seconds and growing.
+
+#### Requirements
+- Windows 10 version 1809 or later, or Windows 11 (x64).
+- To build from source: .NET 10 SDK. See *Build and run* below.
+
+#### Known limitations
+- A vault only opens on the PC and Windows account that created it. There's no export/import yet, so you can't move it to another PC.
+- If you forget your PIN or password, your vault can't be recovered.
+- Old passwords aren't kept. The log records only that a password changed and when.
+
+---
 
 ## Features
 
