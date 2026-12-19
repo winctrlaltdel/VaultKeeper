@@ -21,14 +21,28 @@ public sealed partial class MainWindow : Window
     public static readonly TimeSpan AutoLockAfter = TimeSpan.FromMinutes(5);
 
     private readonly DispatcherQueueTimer _idleTimer;
+
+    /// <summary>Cloud sync scheduling (sync on unlock, after changes, when another device uploads).</summary>
+    public SyncCoordinator Sync { get; }
+
+    private readonly BrowserBridgeServer _browserBridge;
     private DateTime _lastActivityUtc = DateTime.UtcNow;
 
     public MainWindow()
     {
         InitializeComponent();
+        Sync = new SyncCoordinator(DispatcherQueue);
+
+        // Firefox auto-login: listen for the add-on's relay, and keep its registration pointing at this exe.
+        var browserHandler = new BrowserRequestHandler(this);
+        _browserBridge = new BrowserBridgeServer(DispatcherQueue, browserHandler.HandleAsync);
+        _browserBridge.Start();
+        FirefoxRegistration.RefreshIfRegistered();
 
         Title = $"VaultKeeper {AppVersion}";
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 840));
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "VaultKeeper.ico");
+        if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
 
         // Track activity anywhere in the window (handledEventsToo = true).
         RootFrame.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, _) => MarkActivity()), true);
@@ -50,6 +64,8 @@ public sealed partial class MainWindow : Window
         {
             _idleTimer.Stop();
             _ = ClipboardService.ClearIfOursAsync();
+            Sync.OnLocking();
+            _browserBridge.Stop();
             VaultService.Instance.Lock();
         };
 
@@ -58,18 +74,25 @@ public sealed partial class MainWindow : Window
 
     public void MarkActivity() => _lastActivityUtc = DateTime.UtcNow;
 
+    /// <summary>Raised when something outside the main screen (e.g. Firefox) changed the vault.</summary>
+    public event EventHandler<string>? ExternalChange;
+
+    public void NotifyExternalChange(string message) => ExternalChange?.Invoke(this, message);
+
     /// <summary>Called by the setup and lock pages once the vault key is in memory.</summary>
     public void OnUnlocked()
     {
         MarkActivity();
         RootFrame.Navigate(typeof(VaultPage));
         RootFrame.BackStack.Clear();
+        Sync.OnUnlocked();
     }
 
     public void LockVault()
     {
         CloseOpenPopups();
         _ = ClipboardService.ClearIfOursAsync();
+        Sync.OnLocking();
         VaultService.Instance.Lock();
         RootFrame.Navigate(typeof(LockPage));
         RootFrame.BackStack.Clear();

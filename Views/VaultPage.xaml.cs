@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Navigation;
 using VaultKeeper.Helpers;
 using VaultKeeper.Models;
 using VaultKeeper.Services;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 
 namespace VaultKeeper.Views;
@@ -44,6 +45,97 @@ public sealed partial class VaultPage : Page
     {
         base.OnNavigatedTo(e);
         Reload(FolderNavItem.AllKey, null);
+        var sync = App.MainWindow!.Sync;
+        sync.StatusChanged += Sync_StatusChanged;
+        sync.RemoteChangesApplied += Sync_RemoteChangesApplied;
+        App.MainWindow!.ExternalChange += Window_ExternalChange;
+        UpdateSyncIndicator();
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        var sync = App.MainWindow!.Sync;
+        sync.StatusChanged -= Sync_StatusChanged;
+        sync.RemoteChangesApplied -= Sync_RemoteChangesApplied;
+        App.MainWindow!.ExternalChange -= Window_ExternalChange;
+    }
+
+    private void Window_ExternalChange(object? sender, string message)
+    {
+        Reload();
+        ShowToast(message, InfoBarSeverity.Informational);
+    }
+
+    // =====================================================================
+    // Cloud sync
+    // =====================================================================
+
+    private void Sync_StatusChanged(object? sender, EventArgs e) => UpdateSyncIndicator();
+
+    private void Sync_RemoteChangesApplied(object? sender, EventArgs e)
+    {
+        Reload();
+        ShowToast("Synced changes from your other devices.", InfoBarSeverity.Informational);
+    }
+
+    private void UpdateSyncIndicator()
+    {
+        var sync = App.MainWindow!.Sync;
+        SyncText.Text = sync.StatusText;
+        SyncGlyph.Glyph = !_vault.IsSyncEnabled ? "\uE753"   // cloud
+                        : sync.IsSyncing ? "\uE895"           // sync arrows
+                        : sync.LastError is not null ? "\uE7BA" // warning
+                        : "\uE930";                           // completed
+        ToolTipService.SetToolTip(SyncButton, sync.LastError ?? (_vault.IsSyncEnabled
+            ? $"Syncing with {_vault.SyncProvider}"
+            : "Cloud sync is off. Click to set it up."));
+    }
+
+    private async void Biometric_Click(object sender, RoutedEventArgs e)
+    {
+        var message = await AutoLoginDialogs.ShowBiometricSetupAsync(XamlRoot);
+        if (message is not null) ShowToast(message);
+    }
+
+    private async void Firefox_Click(object sender, RoutedEventArgs e) => await AutoLoginDialogs.ShowFirefoxAsync(XamlRoot);
+
+    private async void CloudSync_Click(object sender, RoutedEventArgs e)
+    {
+        var sync = App.MainWindow!.Sync;
+        if (_vault.IsSyncEnabled)
+        {
+            await SyncDialogs.ShowStatusAsync(XamlRoot, sync, () => ShowToast("Cloud sync is off on this PC."));
+            UpdateSyncIndicator();
+            return;
+        }
+
+        if (!await SyncDialogs.ShowFirstTimeWarningAsync(XamlRoot)) return;
+
+        var input = await SyncDialogs.ShowSetupAsync(XamlRoot, joining: false, async candidate =>
+        {
+            try
+            {
+                var status = await _vault.EnableSyncAsync(candidate.Location.FolderPath, candidate.Location.Provider, candidate.Passphrase);
+                return SyncDialogs.Describe(status, joining: false);
+            }
+            catch (Exception ex)
+            {
+                return "Couldn't turn on sync: " + ex.Message;
+            }
+        });
+        if (input is null) return;
+
+        sync.OnSyncSettingsChanged();
+        var result = await sync.SyncNowAsync();
+        if (result is not null)
+        {
+            ShowToast($"Cloud sync is on. Your vault is saved to {input.Location.Provider}.");
+        }
+        else
+        {
+            ShowToast("Cloud sync is on, but the first sync failed: " + (sync.LastError ?? "unknown error"), InfoBarSeverity.Warning);
+        }
     }
 
     // =====================================================================
@@ -850,6 +942,74 @@ public sealed partial class VaultPage : Page
         }
 
         ShowContextMenu(menu, sender, args);
+    }
+
+    // =====================================================================
+    // Drag an entry onto a folder (or "No folder") to move it
+    // =====================================================================
+
+    private VaultEntry? _draggedEntry;
+
+    private void EntriesList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    {
+        _draggedEntry = e.Items.OfType<VaultEntry>().FirstOrDefault();
+        if (_draggedEntry is null)
+        {
+            e.Cancel = true;
+            return;
+        }
+        e.Data.SetText(_draggedEntry.Title); // never the password
+        e.Data.RequestedOperation = DataPackageOperation.Move;
+    }
+
+    private void EntriesList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggedEntry = null;
+
+    private bool CanDropOn(FolderNavItem? nav) =>
+        _draggedEntry is not null && nav is not null && nav.Kind switch
+        {
+            NavKind.Folder => _draggedEntry.FolderId != nav.FolderId,
+            NavKind.Unfiled => !IsUnfiled(_draggedEntry),
+            _ => false, // "All items" and "Expiring / expired" aren't places
+        };
+
+    private void Folder_DragOver(object sender, DragEventArgs e)
+    {
+        var nav = (sender as FrameworkElement)?.DataContext as FolderNavItem;
+        if (CanDropOn(nav))
+        {
+            e.AcceptedOperation = DataPackageOperation.Move;
+            e.DragUIOverride.Caption = nav!.Kind == NavKind.Unfiled ? "Remove from folder" : $"Move to {nav.Name}";
+            e.DragUIOverride.IsGlyphVisible = false;
+            SetDropHighlight(sender, true);
+        }
+        else
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+        }
+    }
+
+    private void Folder_DragLeave(object sender, DragEventArgs e) => SetDropHighlight(sender, false);
+
+    private void Folder_Drop(object sender, DragEventArgs e)
+    {
+        SetDropHighlight(sender, false);
+        var nav = (sender as FrameworkElement)?.DataContext as FolderNavItem;
+        var entry = _draggedEntry;
+        if (entry is null || nav is null || !CanDropOn(nav)) return;
+        _draggedEntry = null;
+        var folderId = nav.Kind == NavKind.Folder ? nav.FolderId : null;
+        // Let the drag finish before the lists are rebuilt.
+        DispatcherQueue.TryEnqueue(() => MoveEntry(entry, folderId));
+    }
+
+    private static void SetDropHighlight(object target, bool on)
+    {
+        if (target is Panel panel)
+        {
+            panel.Background = new SolidColorBrush(on
+                ? Microsoft.UI.ColorHelper.FromArgb(0x55, 0x00, 0x67, 0xC0)
+                : Microsoft.UI.Colors.Transparent);
+        }
     }
 
     private void CloneEntry(VaultEntry entry)

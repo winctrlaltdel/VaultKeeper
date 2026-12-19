@@ -14,6 +14,9 @@ public sealed partial class SetupPage : Page
         Loaded += (_, _) => SecretBox.Focus(FocusState.Programmatic);
     }
 
+    /// <summary>Set when the user is opening a vault synced from another PC instead of creating one.</summary>
+    private SyncSetupInput? _join;
+
     private CredentialType SelectedType => TypeRadio.SelectedIndex == 1 ? CredentialType.Password : CredentialType.Pin;
 
     private void TypeRadio_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -57,7 +60,22 @@ public sealed partial class SetupPage : Page
         SetBusy(true);
         try
         {
-            await VaultService.Instance.CreateAsync(SecretBox.Password, SelectedType);
+            if (_join is not null)
+            {
+                var status = await VaultService.Instance.JoinFromCloudAsync(
+                    _join.Location.FolderPath, _join.Location.Provider, _join.Passphrase, SecretBox.Password, SelectedType);
+                if (status != SyncSetupStatus.Ok)
+                {
+                    ErrorText.Text = SyncDialogs.Describe(status, joining: true);
+                    ErrorText.Visibility = Visibility.Visible;
+                    SetBusy(false);
+                    return;
+                }
+            }
+            else
+            {
+                await VaultService.Instance.CreateAsync(SecretBox.Password, SelectedType);
+            }
             App.MainWindow!.OnUnlocked();
         }
         catch (Exception ex)
@@ -66,6 +84,36 @@ public sealed partial class SetupPage : Page
             ErrorText.Visibility = Visibility.Visible;
             SetBusy(false);
         }
+    }
+
+    private async void Join_Click(object sender, RoutedEventArgs e)
+    {
+        if (!await SyncDialogs.ShowFirstTimeWarningAsync(XamlRoot)) return;
+
+        var input = await SyncDialogs.ShowSetupAsync(XamlRoot, joining: true, async candidate =>
+        {
+            try
+            {
+                var status = await VaultService.Instance.InspectCloudVaultAsync(candidate.Location.FolderPath, candidate.Passphrase);
+                return SyncDialogs.Describe(status, joining: true);
+            }
+            catch (Exception ex)
+            {
+                return "Couldn't read the synced vault: " + ex.Message;
+            }
+        });
+        if (input is null) return;
+
+        _join = input;
+        TitleText.Text = "Set up this PC";
+        IntroText.Text = "Now choose how you'll unlock VaultKeeper on this PC. It can be different from your other PC. " +
+                         "It protects the vault on this PC only; the cloud copy stays locked with your sync passphrase.";
+        JoinInfo.Message = $"{input.Location.Provider}: {VaultService.CloudFilePath(input.Location.FolderPath)}";
+        JoinInfo.IsOpen = true;
+        JoinLink.Visibility = Visibility.Collapsed;
+        CreateButton.Content = "Open vault";
+        ErrorText.Visibility = Visibility.Collapsed;
+        SecretBox.Focus(FocusState.Programmatic);
     }
 
     private void SetBusy(bool busy)

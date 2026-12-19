@@ -33,6 +33,12 @@
                             QueryIcon="Find" TextChanged="SearchBox_TextChanged" />
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="SyncButton" Click="CloudSync_Click" ToolTipService.ToolTip="Cloud sync">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon x:Name="SyncGlyph" Glyph="&#xE753;" FontSize="14" />
+                        <TextBlock x:Name="SyncText" Text="Sync off" />
+                    </StackPanel>
+                </Button>
                 <Button Style="{StaticResource AccentButtonStyle}" Click="NewEntry_Click"
                         ToolTipService.ToolTip="Add a new entry">
                     <Button.KeyboardAccelerators>
@@ -53,6 +59,21 @@
                     <FontIcon Glyph="&#xE712;" FontSize="16" />
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem Text="Cloud sync…" Click="CloudSync_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE753;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Badge + fingerprint unlock…" Click="Biometric_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE928;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Firefox auto-login…" Click="Firefox_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE774;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Change PIN or password" Click="ChangeCredential_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE8D7;" />
@@ -111,7 +132,8 @@
                           ContextRequested="FoldersList_ContextRequested" Background="Transparent">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="models:FolderNavItem">
-                            <Grid ColumnSpacing="12" Padding="0,6">
+                            <Grid ColumnSpacing="12" Padding="4,6" Margin="-4,0" CornerRadius="4" Background="Transparent"
+                                  AllowDrop="True" DragOver="Folder_DragOver" DragLeave="Folder_DragLeave" Drop="Folder_Drop">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -143,7 +165,9 @@
 
                 <ListView x:Name="EntriesList" Grid.Row="1" SelectionMode="Single" Padding="0,0,0,8"
                           SelectionChanged="EntriesList_SelectionChanged"
-                          ContextRequested="EntriesList_ContextRequested" Background="Transparent">
+                          ContextRequested="EntriesList_ContextRequested" Background="Transparent"
+                          CanDragItems="True" DragItemsStarting="EntriesList_DragItemsStarting"
+                          DragItemsCompleted="EntriesList_DragItemsCompleted">
                     <ListView.GroupStyle>
                         <GroupStyle HidesIfEmpty="True">
                             <GroupStyle.HeaderTemplate>

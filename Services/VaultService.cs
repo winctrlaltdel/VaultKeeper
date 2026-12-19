@@ -23,7 +23,7 @@ public sealed record UnlockResult(UnlockStatus Status, TimeSpan RetryAfter = def
 /// Every entry, folder name and history row is encrypted with the vault key.
 /// The PIN/password itself is never stored, not even as a hash.
 /// </summary>
-public sealed class VaultService
+public sealed partial class VaultService
 {
     private static readonly Lazy<VaultService> LazyInstance = new(() => new VaultService());
     public static VaultService Instance => LazyInstance.Value;
@@ -74,6 +74,7 @@ public sealed class VaultService
         var record = await Task.Run(() => WrapKey(vaultKey, secret, CryptoService.DefaultIterations));
         SaveKeyRecord(record, type);
         _vaultKey = vaultKey;
+        EnsureSyncIdentity();
     }
 
     public async Task<UnlockResult> UnlockAsync(string secret)
@@ -99,12 +100,20 @@ public sealed class VaultService
 
     public void Lock()
     {
-        if (_vaultKey is not null)
+        lock (_syncLock) // never wipe the key while a background sync is using it
         {
-            CryptographicOperations.ZeroMemory(_vaultKey);
-            _vaultKey = null;
+            if (_vaultKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(_vaultKey);
+                _vaultKey = null;
+            }
         }
     }
+
+    /// <summary>Raised after any local change to entries or folders (cloud sync listens to this).</summary>
+    public event EventHandler? DataChanged;
+
+    private void OnDataChanged() => DataChanged?.Invoke(this, EventArgs.Empty);
 
     /// <summary>Re-wraps the same vault key under a new PIN/password. No entries need re-encrypting.</summary>
     public async Task<bool> ChangeCredentialAsync(string currentSecret, string newSecret, CredentialType newType)
@@ -238,11 +247,15 @@ public sealed class VaultService
     {
         var id = Guid.NewGuid().ToString("N");
         var sort = _db.InsertFolder(id, SealJson(new FolderData(name.Trim()), FolderAad(id)));
+        OnDataChanged();
         return new VaultFolder(id, name.Trim(), sort);
     }
 
-    public void RenameFolder(string folderId, string newName) =>
+    public void RenameFolder(string folderId, string newName)
+    {
         _db.UpdateFolder(folderId, SealJson(new FolderData(newName.Trim()), FolderAad(folderId)));
+        OnDataChanged();
+    }
 
     public void DeleteFolder(string folderId)
     {
@@ -251,6 +264,7 @@ public sealed class VaultService
             .Select(id => (id, SealJson(new HistoryRecord("Moved", $"Folder \"{name}\" was deleted; moved to \"No folder\""), HistoryAad(id))))
             .ToList();
         _db.DeleteFolder(folderId, history, DateTimeOffset.UtcNow);
+        OnDataChanged();
     }
 
     private string FolderName(string? folderId) =>
@@ -293,6 +307,7 @@ public sealed class VaultService
         }
 
         _db.SaveEntry(id, folderId, SealJson(copy, EntryAad(id)), now, now, isNew: true, history);
+        OnDataChanged();
         return new VaultEntry(id, folderId, copy, now, now);
     }
 
@@ -339,10 +354,15 @@ public sealed class VaultService
         var history = events.Select(e => SealJson(e, HistoryAad(entry.Id))).ToList();
         _db.SaveEntry(entry.Id, newFolderId, SealJson(after, EntryAad(entry.Id)), entry.CreatedUtc,
                       DateTimeOffset.UtcNow, isNew: false, history);
+        OnDataChanged();
         return true;
     }
 
-    public void DeleteEntry(string entryId) => _db.DeleteEntry(entryId);
+    public void DeleteEntry(string entryId)
+    {
+        _db.DeleteEntry(entryId);
+        OnDataChanged();
+    }
 
     public List<HistoryEvent> GetHistory(string entryId)
     {

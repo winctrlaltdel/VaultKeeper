@@ -2,9 +2,50 @@
 
 A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
 
-**Current version: b1.0** (beta)
+**Current version: b1.1** (beta)
 
 ## Patch notes
+
+### b1.1 — Second beta (December 18, 2026)
+
+#### New
+- **Cloud sync.** Keep your vault in sync across PCs through Google Drive, OneDrive, Dropbox, iCloud Drive or Box. Turn it on from the cloud button in the top bar, or ⋯ → **Cloud sync…**.
+  - VaultKeeper finds the folders of cloud storage apps installed on your PC, or you can pick any synced folder.
+  - An encrypted copy, `VaultKeeper\vault.vkvault`, is saved there, and your cloud app uploads it.
+  - It syncs when you unlock, a few seconds after each change, within a minute of another PC uploading changes, and when it locks.
+  - If two PCs change the same entry before syncing, the most recent change wins. Deletions and every Log line carry over.
+- **Open a synced vault on a new PC.** On the first-run screen, choose **Already use VaultKeeper on another PC? Open your synced vault**, pick your cloud storage and enter the sync passphrase. Then choose a PIN or password for that PC.
+- **Windows installer.** `VaultKeeper-Setup-b1.1.exe` installs VaultKeeper for your Windows account, with no admin rights needed. It adds a Start menu shortcut, an optional desktop shortcut and an uninstall entry in Settings → Apps. Uninstalling keeps your vault data in `%LOCALAPPDATA%\VaultKeeper`.
+- **Signed Firefox add-on** (unlisted on addons.mozilla.org), so it stays installed when Firefox restarts.
+- **Drag and drop** entries onto a folder to move them, or onto *No folder* to take them out.
+- **App icon.**
+- **Security warning before connecting.** The first time you connect cloud storage, VaultKeeper explains the risks and strongly recommends turning on two-step verification (2FA) for your cloud account. It links to the 2FA settings for Google, Microsoft, Dropbox and Apple.
+- **Sync status** in the top bar: *Synced just now*, *Syncing…* or *Sync problem*.
+- **Firefox auto-login.** With the VaultKeeper add-on (in the `FirefoxExtension` folder), opening the login page of a saved site shows a Windows Hello fingerprint prompt. VaultKeeper then fills in the username or email and password and signs you in.
+  - It works with two-step logins (email page, then password page) using one fingerprint.
+  - If several logins match a site, it lets you pick one. The add-on's toolbar button can also fill the current page on demand.
+  - Set it up from ⋯ → **Firefox auto-login…**: click Connect Firefox, load the add-on, then click **Connect** in the add-on and approve it in VaultKeeper. Both show the same code.
+- **Save logins from Firefox.** When you sign in or create an account with a login that isn't in your vault, Firefox offers to **Save** it, or to **Update** the saved password if you used a different one. It also offers **Never for this site** and **Not now**.
+  - Saved logins go into *No folder*, named after the site, with the tag `firefox`.
+  - Updating a password asks for your fingerprint first. The add-on's toolbar popup can turn the offers off, or re-allow sites you blocked.
+- **Badge + fingerprint unlock (KSI keyboards with WAVE ID).** Enroll from ⋯ → **Badge + fingerprint unlock…**. On the lock screen, tap your badge, then touch the fingerprint reader. Your PIN or password still works.
+
+#### Security
+- The cloud copy is locked with a separate **sync passphrase** (12+ characters, PBKDF2-SHA256 + AES-256-GCM), because it can't use your PC's Windows protection. Entries stay encrypted exactly as on your PC.
+- Your PIN, Windows-protected key, lockout counters and sync settings never leave your PC.
+- Sync stops if the cloud folder holds a different vault, so one vault can't overwrite another.
+- Fingerprints are enrolled and stored by Windows Hello. VaultKeeper never sees them.
+- Badge + fingerprint unlock wraps the vault key with a key made from **both** your Windows Hello key and the badge number, so neither one alone can open the vault. It stays on this PC and is never synced.
+- Auto-login only fills sites whose address matches the entry's URL: the same domain or a subdomain, and https entries only on https pages. The site address comes from Firefox, not from the page. Every fill asks for your fingerprint.
+- The add-on must be approved in VaultKeeper before it can ask for anything. It talks to VaultKeeper through Firefox's native messaging and a connection only your Windows account can open.
+
+#### Changes
+- The vault database is upgraded automatically (schema v2) the first time you open this version.
+
+#### Known limitations
+- Auto-login needs VaultKeeper to be open and unlocked. It still locks after 5 minutes without activity in its own window.
+- The badge is needed to unlock VaultKeeper, but not for each auto-login. The WAVE ID reader types the badge number into whichever window is in front, which during auto-login is the website.
+- Until the add-on is signed by Mozilla, Firefox removes it when it restarts. Reload it from `about:debugging`.
 
 ### b1.0 — First beta (December 17, 2026)
 
@@ -38,7 +79,7 @@ The first public beta of VaultKeeper. Everything is stored and encrypted locally
 - To build from source: .NET 10 SDK. See *Build and run* below.
 
 #### Known limitations
-- A vault only opens on the PC and Windows account that created it. There's no export/import yet, so you can't move it to another PC.
+- A vault only opens on the PC and Windows account that created it. There's no export/import yet, so you can't move it to another PC. *(Cloud sync in b1.1 covers this.)*
 - If you forget your PIN or password, your vault can't be recovered.
 - Old passwords aren't kept. The log records only that a password changed and when.
 

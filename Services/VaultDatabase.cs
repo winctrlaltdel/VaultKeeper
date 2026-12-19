@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
 
@@ -14,7 +15,7 @@ internal sealed record HistoryRow(long Id, byte[] Data, DateTimeOffset Timestamp
 /// </summary>
 internal sealed class VaultDatabase
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private readonly string _connectionString;
 
     public VaultDatabase(string filePath)
@@ -72,10 +73,45 @@ internal sealed class VaultDatabase
             );
             CREATE INDEX IF NOT EXISTS ix_entries_folder ON entries(folder_id);
             CREATE INDEX IF NOT EXISTS ix_history_entry ON history(entry_id);
+            """;
+        cmd.ExecuteNonQuery();
+        Migrate(c);
+    }
+
+    /// <summary>
+    /// v2 (b1.1) makes the vault mergeable for cloud sync: folders get a change time, history rows get a
+    /// globally unique id, and deletions leave a small "tombstone" so other devices learn about them.
+    /// </summary>
+    private static void Migrate(SqliteConnection c)
+    {
+        long version;
+        using (var q = c.CreateCommand())
+        {
+            q.CommandText = "PRAGMA user_version";
+            version = Convert.ToInt64(q.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+        if (version >= SchemaVersion) return;
+
+        using var tx = c.BeginTransaction();
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"""
+            ALTER TABLE folders ADD COLUMN updated_utc TEXT NOT NULL DEFAULT '{EpochText}';
+            ALTER TABLE history ADD COLUMN uid TEXT;
+            UPDATE history SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_history_uid ON history(uid);
+            CREATE TABLE IF NOT EXISTS tombstones (
+                id          TEXT PRIMARY KEY,
+                kind        TEXT NOT NULL,
+                deleted_utc TEXT NOT NULL
+            );
             PRAGMA user_version = {SchemaVersion};
             """;
         cmd.ExecuteNonQuery();
+        tx.Commit();
     }
+
+    private const string EpochText = "1970-01-01T00:00:00.0000000+00:00";
 
     // ------------------------------------------------------------------ meta
 
@@ -154,10 +190,11 @@ internal sealed class VaultDatabase
         using (var cmd = c.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO folders (id, data, sort_order) VALUES ($id, $d, $s)";
+            cmd.CommandText = "INSERT INTO folders (id, data, sort_order, updated_utc) VALUES ($id, $d, $s, $u)";
             cmd.Parameters.AddWithValue("$id", id);
             cmd.Parameters.AddWithValue("$d", data);
             cmd.Parameters.AddWithValue("$s", sort);
+            cmd.Parameters.AddWithValue("$u", FormatTime(DateTimeOffset.UtcNow));
             cmd.ExecuteNonQuery();
         }
         tx.Commit();
@@ -168,9 +205,10 @@ internal sealed class VaultDatabase
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "UPDATE folders SET data = $d WHERE id = $id";
+        cmd.CommandText = "UPDATE folders SET data = $d, updated_utc = $u WHERE id = $id";
         cmd.Parameters.AddWithValue("$id", id);
         cmd.Parameters.AddWithValue("$d", data);
+        cmd.Parameters.AddWithValue("$u", FormatTime(DateTimeOffset.UtcNow));
         cmd.ExecuteNonQuery();
     }
 
@@ -194,10 +232,12 @@ internal sealed class VaultDatabase
         using (var cmd = c.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "UPDATE entries SET folder_id = NULL WHERE folder_id = $f";
+            cmd.CommandText = "UPDATE entries SET folder_id = NULL, updated_utc = $u WHERE folder_id = $f";
             cmd.Parameters.AddWithValue("$f", folderId);
+            cmd.Parameters.AddWithValue("$u", FormatTime(timestampUtc));
             cmd.ExecuteNonQuery();
         }
+        AddTombstone(c, tx, folderId, "folder", timestampUtc);
         foreach (var (entryId, blob) in history)
         {
             InsertHistory(c, tx, entryId, blob, timestampUtc);
@@ -276,7 +316,20 @@ internal sealed class VaultDatabase
             cmd.Parameters.AddWithValue("$id", id);
             cmd.ExecuteNonQuery();
         }
+        AddTombstone(c, tx, id, "entry", DateTimeOffset.UtcNow);
         tx.Commit();
+    }
+
+    private static void AddTombstone(SqliteConnection c, SqliteTransaction tx, string id, string kind, DateTimeOffset whenUtc)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO tombstones (id, kind, deleted_utc) VALUES ($id, $k, $t) " +
+                          "ON CONFLICT(id) DO UPDATE SET deleted_utc = excluded.deleted_utc";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$t", FormatTime(whenUtc));
+        cmd.ExecuteNonQuery();
     }
 
     // --------------------------------------------------------------- history
@@ -300,12 +353,173 @@ internal sealed class VaultDatabase
     {
         using var cmd = c.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "INSERT INTO history (entry_id, data, timestamp_utc) VALUES ($e, $d, $t)";
+        cmd.CommandText = "INSERT INTO history (uid, entry_id, data, timestamp_utc) VALUES ($uid, $e, $d, $t)";
+        cmd.Parameters.AddWithValue("$uid", Guid.NewGuid().ToString("N"));
         cmd.Parameters.AddWithValue("$e", entryId);
         cmd.Parameters.AddWithValue("$d", data);
         cmd.Parameters.AddWithValue("$t", FormatTime(timestampUtc));
         cmd.ExecuteNonQuery();
     }
+
+    // ------------------------------------------------------------------ sync
+
+    /// <summary>Reads the meta table of another vault file (e.g. the copy in cloud storage).</summary>
+    public static Dictionary<string, byte[]> ReadMetaFromFile(string path)
+    {
+        using var c = OpenFile(path, readOnly: true);
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT key, value FROM meta";
+        using var r = cmd.ExecuteReader();
+        var meta = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        while (r.Read()) meta[r.GetString(0)] = r.GetFieldValue<byte[]>(1);
+        return meta;
+    }
+
+    /// <summary>Fingerprint of the vault's content (ids and change times). Equal hashes = nothing to sync.</summary>
+    public string ContentHash()
+    {
+        using var c = Open();
+        return ContentHash(c, "main");
+    }
+
+    public static string ContentHashOfFile(string path)
+    {
+        using var c = OpenFile(path, readOnly: true);
+        return ContentHash(c, "main");
+    }
+
+    private static string ContentHash(SqliteConnection c, string schema)
+    {
+        var sb = new StringBuilder();
+        string[] queries =
+        {
+            $"SELECT id || '|' || updated_utc || '|' || ifnull(folder_id, '') FROM {schema}.entries ORDER BY id",
+            $"SELECT id || '|' || updated_utc FROM {schema}.folders ORDER BY id",
+            $"SELECT id || '|' || deleted_utc FROM {schema}.tombstones ORDER BY id",
+            $"SELECT ifnull(uid, '') FROM {schema}.history ORDER BY uid",
+        };
+        foreach (var sql in queries)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = sql;
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) sb.Append(r.GetString(0)).Append('\n');
+            sb.Append("#\n");
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
+    }
+
+    /// <summary>
+    /// Merges another copy of this vault into this one. Per item, the most recent change wins; deletions
+    /// win over older edits; history from both sides is kept. Returns true if anything here changed.
+    /// </summary>
+    public bool MergeFrom(string otherVaultPath)
+    {
+        using var c = Open();
+        Exec(c, null, "ATTACH DATABASE $p AS remote", ("$p", otherVaultPath));
+        try
+        {
+            var before = ContentHash(c, "main");
+            using (var tx = c.BeginTransaction())
+            {
+                foreach (var sql in MergeStatements) Exec(c, tx, sql);
+                tx.Commit();
+            }
+            return ContentHash(c, "main") != before;
+        }
+        finally
+        {
+            Exec(c, null, "DETACH DATABASE remote");
+        }
+    }
+
+    private static readonly string[] MergeStatements =
+    {
+        // 1. Learn about deletions made elsewhere.
+        """
+        INSERT INTO tombstones (id, kind, deleted_utc)
+        SELECT id, kind, deleted_utc FROM remote.tombstones WHERE 1
+        ON CONFLICT(id) DO UPDATE SET deleted_utc = excluded.deleted_utc
+        WHERE excluded.deleted_utc > tombstones.deleted_utc
+        """,
+        // 2. Folders: newer change wins, unless deleted afterwards.
+        """
+        INSERT INTO folders (id, data, sort_order, updated_utc)
+        SELECT r.id, r.data, r.sort_order, r.updated_utc FROM remote.folders r
+        WHERE NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.id = r.id AND t.deleted_utc >= r.updated_utc)
+        ON CONFLICT(id) DO UPDATE SET data = excluded.data, sort_order = excluded.sort_order, updated_utc = excluded.updated_utc
+        WHERE excluded.updated_utc > folders.updated_utc
+        """,
+        // 3. Entries: same rule; a folder that doesn't exist here means "No folder".
+        """
+        INSERT INTO entries (id, folder_id, data, created_utc, updated_utc)
+        SELECT r.id,
+               CASE WHEN r.folder_id IN (SELECT id FROM folders) THEN r.folder_id ELSE NULL END,
+               r.data, r.created_utc, r.updated_utc
+        FROM remote.entries r
+        WHERE NOT EXISTS (SELECT 1 FROM tombstones t WHERE t.id = r.id AND t.deleted_utc >= r.updated_utc)
+        ON CONFLICT(id) DO UPDATE SET folder_id = excluded.folder_id, data = excluded.data, updated_utc = excluded.updated_utc
+        WHERE excluded.updated_utc > entries.updated_utc
+        """,
+        // 4. Apply deletions that are newer than the local copy.
+        "DELETE FROM entries WHERE EXISTS (SELECT 1 FROM tombstones t WHERE t.id = entries.id AND t.deleted_utc >= entries.updated_utc)",
+        "DELETE FROM folders WHERE EXISTS (SELECT 1 FROM tombstones t WHERE t.id = folders.id AND t.deleted_utc >= folders.updated_utc)",
+        // 5. History: keep every log line from both sides.
+        """
+        INSERT INTO history (uid, entry_id, data, timestamp_utc)
+        SELECT r.uid, r.entry_id, r.data, r.timestamp_utc FROM remote.history r
+        WHERE r.uid IS NOT NULL
+          AND r.entry_id IN (SELECT id FROM entries)
+          AND r.uid NOT IN (SELECT uid FROM history WHERE uid IS NOT NULL)
+        """,
+    };
+
+    /// <summary>
+    /// Writes a clean single-file copy of this vault for cloud storage, keeping only the meta keys listed
+    /// (this PC's Windows-bound key, lockout counters and sync settings are left out).
+    /// </summary>
+    public void CreatePortableSnapshot(string path, IReadOnlyList<string> keepMetaKeys)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        using (var c = Open())
+        {
+            Exec(c, null, "VACUUM INTO $p", ("$p", path));
+        }
+
+        using var s = OpenFile(path, readOnly: false);
+        Exec(s, null, "PRAGMA secure_delete = ON");
+        using (var cmd = s.CreateCommand())
+        {
+            var names = keepMetaKeys.Select((_, i) => "$k" + i.ToString(CultureInfo.InvariantCulture)).ToList();
+            cmd.CommandText = "DELETE FROM meta WHERE key NOT IN (" + string.Join(", ", names) + ")";
+            for (int i = 0; i < keepMetaKeys.Count; i++) cmd.Parameters.AddWithValue(names[i], keepMetaKeys[i]);
+            cmd.ExecuteNonQuery();
+        }
+        Exec(s, null, "VACUUM");
+    }
+
+    private static SqliteConnection OpenFile(string path, bool readOnly)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite,
+            Pooling = false,
+        }.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    private static void Exec(SqliteConnection c, SqliteTransaction? tx, string sql, params (string Name, object Value)[] parameters)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        foreach (var (name, value) in parameters) cmd.Parameters.AddWithValue(name, value);
+        cmd.ExecuteNonQuery();
+    }
+
+    // ------------------------------------------------------------- helpers
 
     private static string FormatTime(DateTimeOffset value) => value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
 

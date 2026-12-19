@@ -46,6 +46,25 @@ public static class UrlHelper
         return Uri.TryCreate(withScheme, UriKind.Absolute, out var uri) ? uri.Host : url;
     }
 
+    /// <summary>
+    /// True when a saved entry URL belongs to the page's site: same host (ignoring "www."), or the page is
+    /// a subdomain of it (login.example.com for example.com). An https entry never matches an http page,
+    /// and look-alikes such as example.com.evil.net never match.
+    /// </summary>
+    public static bool MatchesSite(string entryUrl, Uri page)
+    {
+        var saved = ToWebUri(entryUrl);
+        if (saved is null) return false;
+        if (saved.Scheme == Uri.UriSchemeHttps && page.Scheme != Uri.UriSchemeHttps) return false;
+        if (!saved.IsDefaultPort && saved.Port != page.Port) return false;
+
+        static string Bare(string host) =>
+            host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host;
+        var savedHost = Bare(saved.IdnHost).ToLowerInvariant();
+        var pageHost = Bare(page.IdnHost).ToLowerInvariant();
+        return pageHost == savedHost || pageHost.EndsWith("." + savedHost, StringComparison.Ordinal);
+    }
+
     /// <summary>Returns an http(s) URI for the browser, or null if the text isn't a usable web address.</summary>
     public static Uri? ToWebUri(string url)
     {

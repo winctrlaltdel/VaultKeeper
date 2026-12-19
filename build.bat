@@ -7,6 +7,9 @@ echo Installing .NET 10 SDK if needed, then building VaultKeeper... (log: build-
   if not exist "%DOTNET%" winget install --id Microsoft.DotNet.SDK.10 -e --silent --accept-source-agreements --accept-package-agreements
   echo === SDKs now ===
   "%DOTNET%" --list-sdks
+  echo === closing VaultKeeper if it is running ===
+  taskkill /IM VaultKeeper.exe >nul 2>&1 && ping -n 4 127.0.0.1 >nul
+  taskkill /F /IM VaultKeeper.exe >nul 2>&1
   echo === dotnet build ===
   "%DOTNET%" build VaultKeeper.csproj -p:Platform=x64 -nologo -clp:NoSummary
   call echo === EXIT CODE %^ERRORLEVEL% ===

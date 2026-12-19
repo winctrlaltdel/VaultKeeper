@@ -1,0 +1,53 @@
+{
+  "manifest_version": 2,
+  "name": "VaultKeeper Auto-Login",
+  "version": "1.1.0",
+  "description": "Signs you in with logins from your VaultKeeper vault after a fingerprint check.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "vaultkeeper@winctrlaltdel",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "tabs",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "browser_action": {
+    "default_title": "VaultKeeper",
+    "default_popup": "popup.html",
+    "default_icon": "icon.svg"
+  },
+  "icons": {
+    "48": "icon.svg",
+    "96": "icon.svg"
+  },
+  "homepage_url": "https://github.com/winctrlaltdel/VaultKeeper",
+  "author": "WinCtrlAltDel"
+}

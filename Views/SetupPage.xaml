@@ -11,9 +11,11 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
             <StackPanel Spacing="16">
                 <FontIcon Glyph="&#xE72E;" FontSize="40" HorizontalAlignment="Left" />
-                <TextBlock Text="Create your vault" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock TextWrapping="Wrap" Opacity="0.8"
+                <TextBlock x:Name="TitleText" Text="Create your vault" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock x:Name="IntroText" TextWrapping="Wrap" Opacity="0.8"
                            Text="Choose how you'll unlock VaultKeeper. Your PIN or password is never stored; it's used to derive the key that decrypts your vault, so it can't be recovered if you forget it." />
+
+                <InfoBar x:Name="JoinInfo" IsOpen="False" IsClosable="False" Severity="Success" Title="Synced vault found" />
 
                 <RadioButtons x:Name="TypeRadio" Header="Unlock with" SelectedIndex="0"
                               SelectionChanged="TypeRadio_SelectionChanged">
@@ -35,6 +37,9 @@
                             Click="Create_Click" />
                     <ProgressRing x:Name="Busy" IsActive="False" Width="20" Height="20" />
                 </StackPanel>
+
+                <HyperlinkButton x:Name="JoinLink" Padding="0" Click="Join_Click"
+                                 Content="Already use VaultKeeper on another PC? Open your synced vault" />
             </StackPanel>
         </Border>
     </Grid>

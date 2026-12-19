@@ -20,14 +20,28 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Release: b1.0 (first beta) -->
-    <Version>1.0.0-beta</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>b1.0</InformationalVersion>
+    <!-- Release: b1.1 (second beta) -->
+    <Version>1.1.0-beta</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <InformationalVersion>b1.1</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
+    <Company>WinCtrlAltDel</Company>
+    <ApplicationIcon>Assets\VaultKeeper.ico</ApplicationIcon>
+
+    <!-- Custom Program.Main: VaultKeeper.exe also acts as Firefox's native messaging host. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ship the Firefox add-on next to the app so it can be loaded from there. -->
+    <None Update="FirefoxExtension\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets\VaultKeeper.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Release output and tooling aren't part of the app. -->
+    <None Remove="publish\**;dist\**;installer\**" />
+    <Compile Remove="publish\**;dist\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Floating versions pick up the latest patch of each line at restore time. Pin them once it builds. -->

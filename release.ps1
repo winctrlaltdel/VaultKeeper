@@ -1,0 +1,47 @@
+# Builds a VaultKeeper release into .\dist: the Windows installer and the Firefox add-on package.
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+$log = Join-Path $PSScriptRoot "release-log.txt"
+"VaultKeeper release build $(Get-Date)" | Set-Content $log
+function Log($text) { $text | Tee-Object -FilePath $log -Append }
+
+try {
+    Log "=== closing VaultKeeper if it is running ==="
+    Get-Process VaultKeeper -ErrorAction SilentlyContinue | ForEach-Object { $null = $_.CloseMainWindow() }
+    Start-Sleep -Seconds 3
+    Get-Process VaultKeeper -ErrorAction SilentlyContinue | Stop-Process -Force
+
+    Log "=== Inno Setup ==="
+    $candidates = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")
+    $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $iscc) {
+        Log "Installing Inno Setup with winget..."
+        winget install --id JRSoftware.InnoSetup -e --silent --accept-source-agreements --accept-package-agreements 2>&1 | ForEach-Object { Log "$_" }
+        $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if (-not $iscc) { throw "Inno Setup (ISCC.exe) wasn't found after installing it." }
+    }
+    Log "Using $iscc"
+
+    Log "=== dotnet publish (self-contained, win-x64) ==="
+    $dotnet = "$env:ProgramFiles\dotnet\dotnet.exe"
+    if (Test-Path publish\win-x64) { Remove-Item publish\win-x64 -Recurse -Force }
+    & $dotnet publish VaultKeeper.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o publish\win-x64 -nologo 2>&1 | ForEach-Object { Log "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+    Log "=== installer ==="
+    New-Item dist -ItemType Directory -Force | Out-Null
+    & $iscc /Q installer\VaultKeeper.iss 2>&1 | ForEach-Object { Log "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
+
+    Log "=== Firefox add-on package ==="
+    $version = (Get-Content FirefoxExtension\manifest.json -Raw | ConvertFrom-Json).version
+    $zip = "dist\VaultKeeper-Firefox-$version.zip"
+    if (Test-Path $zip) { Remove-Item $zip }
+    Compress-Archive -Path FirefoxExtension\* -DestinationPath $zip
+
+    Log "=== RELEASE OK ==="
+    Get-ChildItem dist | ForEach-Object { Log ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+}
+catch {
+    Log "=== RELEASE FAILED: $_ ==="
+}

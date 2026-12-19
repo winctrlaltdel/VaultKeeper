@@ -21,12 +21,26 @@
                 <TextBlock x:Name="LockoutText" Visibility="Collapsed" TextWrapping="Wrap"
                            Foreground="{ThemeResource SystemFillColorCautionBrush}" />
 
+                <StackPanel x:Name="BadgePanel" Visibility="Collapsed" Spacing="8">
+                    <TextBlock x:Name="BadgePrompt" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"
+                               Text="Tap your badge on the keyboard's reader…" />
+                    <PasswordBox x:Name="BadgeBox" PlaceholderText="Waiting for badge" KeyDown="BadgeBox_KeyDown" />
+                    <Button Content="Cancel" Click="CancelBio_Click" />
+                </StackPanel>
+
                 <Grid>
                     <Button x:Name="UnlockButton" Content="Unlock" HorizontalAlignment="Stretch"
                             Style="{StaticResource AccentButtonStyle}" Click="Unlock_Click" />
                     <ProgressRing x:Name="Busy" IsActive="False" Width="20" Height="20"
                                   HorizontalAlignment="Right" Margin="0,0,10,0" />
                 </Grid>
+
+                <Button x:Name="BioButton" HorizontalAlignment="Stretch" Visibility="Collapsed" Click="BioButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE928;" FontSize="16" />
+                        <TextBlock Text="Unlock with badge + fingerprint" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Border>
     </Grid>

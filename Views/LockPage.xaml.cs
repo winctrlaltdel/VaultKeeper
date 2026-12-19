@@ -27,8 +27,97 @@ public sealed partial class LockPage : Page
         SecretBox.Header = IsPin ? "PIN" : "Master password";
         SecretBox.PlaceholderText = IsPin ? "Enter your PIN" : "Enter your password";
         SecretBox.MaxLength = IsPin ? CredentialRules.PinMax : 0;
+        BioButton.Visibility = _vault.IsBiometricEnrolled ? Visibility.Visible : Visibility.Collapsed;
         UpdateLockoutState();
         SecretBox.Focus(FocusState.Programmatic);
+    }
+
+    // ---- badge + fingerprint ----
+
+    private void BioButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _vault.GetLockoutRemaining() > TimeSpan.Zero) return;
+        ErrorText.Visibility = Visibility.Collapsed;
+        BadgeBox.Password = "";
+        BadgePrompt.Text = "Tap your badge on the keyboard's reader…";
+        BadgePanel.Visibility = Visibility.Visible;
+        BioButton.Visibility = Visibility.Collapsed;
+        BadgeBox.Focus(FocusState.Programmatic);
+    }
+
+    private void CancelBio_Click(object sender, RoutedEventArgs e) => ResetBio();
+
+    private void ResetBio()
+    {
+        BadgeBox.Password = "";
+        BadgePanel.Visibility = Visibility.Collapsed;
+        BioButton.Visibility = _vault.IsBiometricEnrolled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // The WAVE ID reader types the badge number followed by Enter.
+    private async void BadgeBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        e.Handled = true;
+        var badge = BadgeBox.Password;
+        BadgeBox.Password = "";
+        if (badge.Trim().Length < VaultService.MinBadgeLength)
+        {
+            BadgePrompt.Text = "The badge wasn't read. Tap it again…";
+            return;
+        }
+
+        BadgePrompt.Text = "Now touch the fingerprint reader…";
+        SetBusy(true);
+        UnlockResult result;
+        try
+        {
+            if (_vault.BiometricMode == BiometricMode.HelloKey)
+            {
+                var (signature, error) = await WindowsHello.SignAsync(_vault.GetOrCreateBioChallenge(), createNewKey: false);
+                if (signature is null)
+                {
+                    SetBusy(false);
+                    ShowError(error ?? "Windows Hello couldn't complete the check.");
+                    ResetBio();
+                    return;
+                }
+                result = _vault.UnlockWithHelloKey(signature, badge);
+            }
+            else
+            {
+                if (!await WindowsHello.VerifyAsync(App.MainWindow!, "Unlock VaultKeeper"))
+                {
+                    SetBusy(false);
+                    ShowError("The fingerprint check was cancelled.");
+                    ResetBio();
+                    return;
+                }
+                result = _vault.UnlockWithConsent(badge);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetBusy(false);
+            ShowError("Fingerprint unlock failed: " + ex.Message);
+            ResetBio();
+            return;
+        }
+        SetBusy(false);
+
+        if (result.Status == UnlockStatus.Success)
+        {
+            App.MainWindow!.OnUnlocked();
+            return;
+        }
+        ShowError(result.Status switch
+        {
+            UnlockStatus.WrongSecret => "That badge doesn't match the one set up for this vault.",
+            UnlockStatus.WrongWindowsAccount => "Fingerprint unlock was set up under a different Windows account.",
+            _ => "Couldn't unlock.",
+        });
+        ResetBio();
+        UpdateLockoutState();
     }
 
     private void SecretBox_KeyDown(object sender, KeyRoutedEventArgs e)

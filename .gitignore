@@ -6,3 +6,7 @@ obj/
 *.db-journal
 build-log.txt
 run-log.txt
+tools/bridge-test.log
+publish/
+dist/
+release-log.txt

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 14px system-ui, sans-serif; width: 290px; margin: 0; padding: 14px; color: #1b1b1b; }
+    h1 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+    h1 img { width: 20px; height: 20px; }
+    #status { margin-bottom: 12px; line-height: 1.4; }
+    .code { font: 600 18px ui-monospace, Consolas, monospace; letter-spacing: 2px; }
+    button { width: 100%; padding: 8px; margin-top: 6px; border-radius: 6px; border: 1px solid #c8c8c8; background: #f6f6f6; font: inherit; cursor: pointer; }
+    button.primary { background: #0067C0; color: #fff; border-color: #0067C0; }
+    button[hidden] { display: none; }
+    .muted { opacity: .7; font-size: 12px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1><img src="icon.svg" alt="">VaultKeeper</h1>
+  <div id="status">Checking…</div>
+  <button id="pair" class="primary" hidden>Connect</button>
+  <button id="fill" hidden>Sign in to this page</button>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="offer"> Offer to save new logins</label>
+  <button id="clearNever" hidden>Allow saving on sites I chose "Never" for</button>
+  <div class="muted">Each sign-in asks for your fingerprint in Windows Hello.</div>
+  <script src="popup.js"></script>
+</body>
+</html>
