@@ -1,6 +1,6 @@
 ; VaultKeeper installer (Inno Setup 6). Built by release.bat from the files in publish\win-x64.
-#define AppVersion "1.2.0"
-#define AppLabel "b1.2"
+#define AppVersion "1.3.0"
+#define AppLabel "b1.3"
 
 [Setup]
 AppId={{8F5B0E3A-6C2D-4E1F-9A7B-2D4C6E8F1A3B}
@@ -50,7 +50,15 @@ Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\com.vaultkeeper.bridg
 
 [Run]
 Filename: "{app}\VaultKeeper.exe"; Description: "{cm:LaunchProgram,VaultKeeper}"; Flags: nowait postinstall skipifsilent
+; Help → Check for updates runs this installer with /SILENT /RELAUNCH=1: reopen VaultKeeper afterwards.
+Filename: "{app}\VaultKeeper.exe"; Flags: nowait; Check: ShouldRelaunch
 
 [UninstallDelete]
 ; The vault itself (%LOCALAPPDATA%\VaultKeeper) is kept on purpose; only the Firefox host manifest goes.
 Type: files; Name: "{localappdata}\VaultKeeper\firefox-native-host.json"
+
+[Code]
+function ShouldRelaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;

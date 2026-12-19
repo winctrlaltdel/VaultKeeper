@@ -20,11 +20,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Release: b1.2 (beta) -->
-    <Version>1.2.0-beta</Version>
-    <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.0.0</FileVersion>
-    <InformationalVersion>b1.2</InformationalVersion>
+    <!-- Release: b1.3 (beta) -->
+    <Version>1.3.0-beta</Version>
+    <AssemblyVersion>1.3.0.0</AssemblyVersion>
+    <FileVersion>1.3.0.0</FileVersion>
+    <InformationalVersion>b1.3</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
     <Company>WinCtrlAltDel</Company>
@@ -38,6 +38,7 @@
     <!-- Ship the Firefox add-on next to the app so it can be loaded from there. -->
     <None Update="FirefoxExtension\**" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\VaultKeeper.ico" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets\icon-128.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- Release output and tooling aren't part of the app. -->
     <None Remove="publish\**;dist\**;installer\**" />
     <Compile Remove="publish\**;dist\**" />
@@ -58,6 +59,8 @@
   <Target Name="CopyAppPriToPublishDir" AfterTargets="Publish">
     <Copy SourceFiles="$(OutDir)$(TargetName).pri" DestinationFolder="$(PublishDir)"
           Condition="Exists('$(OutDir)$(TargetName).pri')" />
+    <!-- The About box's icon is dropped from publish too. -->
+    <Copy SourceFiles="Assets\icon-128.png" DestinationFolder="$(PublishDir)Assets" />
   </Target>
 
 </Project>

@@ -92,6 +92,21 @@ public sealed partial class VaultPage : Page
             : "Cloud sync is off. Click to set it up."));
     }
 
+    // ---- Help menu ----
+
+    private async void About_Click(object sender, RoutedEventArgs e) => await HelpDialogs.ShowAboutAsync(XamlRoot);
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e) => await HelpDialogs.ShowUpdatesAsync(XamlRoot);
+
+    private async void ReleaseNotes_Click(object sender, RoutedEventArgs e) =>
+        await Windows.System.Launcher.LaunchUriAsync(new Uri(AppInfo.ReleasesUrl));
+
+    private async void GitHub_Click(object sender, RoutedEventArgs e) =>
+        await Windows.System.Launcher.LaunchUriAsync(new Uri(AppInfo.RepoUrl));
+
+    private async void ReportProblem_Click(object sender, RoutedEventArgs e) =>
+        await Windows.System.Launcher.LaunchUriAsync(new Uri(AppInfo.IssuesUrl));
+
     private async void Biometric_Click(object sender, RoutedEventArgs e)
     {
         var message = await AutoLoginDialogs.ShowBiometricSetupAsync(XamlRoot);

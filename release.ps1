@@ -28,6 +28,7 @@ try {
     & $dotnet publish VaultKeeper.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o publish\win-x64 -nologo 2>&1 | ForEach-Object { Log "$_" }
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
     if (-not (Test-Path publish\win-x64\VaultKeeper.pri)) { throw "publish\win-x64\VaultKeeper.pri is missing; the app wouldn't start." }
+    if (-not (Test-Path publish\win-x64\Assets\icon-128.png)) { throw "publish\win-x64\Assets\icon-128.png is missing." }
 
     Log "=== launch test ==="
     $test = Start-Process -FilePath publish\win-x64\VaultKeeper.exe -PassThru

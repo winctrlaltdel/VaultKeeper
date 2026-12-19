@@ -2,9 +2,27 @@
 
 A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
 
-**Current version: b1.2** (beta)
+**Current version: b1.3** (beta)
 
 ## Patch notes
+
+### b1.3 — Help menu and updates (December 18, 2026)
+
+#### New
+- **Help menu** in the top bar: *About VaultKeeper*, *Check for updates…*, *Release notes*, *VaultKeeper on GitHub* and *Report a problem*.
+- **About VaultKeeper** shows the version, that VaultKeeper is written in C# with WinUI 3 (Windows App SDK), the .NET and Windows versions, and where your vault is stored.
+- **Check for updates** looks for a newer release on GitHub (betas included) and shows its release notes. Click *Download and install* and VaultKeeper downloads the installer, checks it against the release's `SHA256SUMS.txt`, installs it quietly, then closes and reopens on the new version. Your vault isn't touched.
+
+#### For releases
+- Update checks read the GitHub Releases of `winctrlaltdel/VaultKeeper`, so the repository has to be public.
+- Each release needs a tag like `b1.3` or `1.3`, an installer asset named `VaultKeeper-Setup-<version>.exe`, and ideally `SHA256SUMS.txt` (the `releases/<version>/` folder has both).
+- The installer now reopens VaultKeeper after a quiet update (`/SILENT /RELAUNCH=1`).
+
+#### Downloads
+- `VaultKeeper-Setup-b1.3.exe`: Windows installer. It installs over earlier versions, and your vault data isn't touched.
+- `VaultKeeper-Firefox-1.1.0.xpi`: the Firefox add-on, signed by Mozilla. It's unchanged since b1.1.
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/commits/b1.3
 
 ### b1.2 — Installer fix (December 18, 2026)
 
