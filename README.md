@@ -47,6 +47,8 @@ A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK
 - The badge is needed to unlock VaultKeeper, but not for each auto-login. The WAVE ID reader types the badge number into whichever window is in front, which during auto-login is the website.
 - Until the add-on is signed by Mozilla, Firefox removes it when it restarts. Reload it from `about:debugging`.
 
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/commits/b1.1
+
 ### b1.0 — First beta (December 17, 2026)
 
 The first public beta of VaultKeeper. Everything is stored and encrypted locally on your PC, with no account, cloud or sync.
@@ -82,6 +84,8 @@ The first public beta of VaultKeeper. Everything is stored and encrypted locally
 - A vault only opens on the PC and Windows account that created it. There's no export/import yet, so you can't move it to another PC. *(Cloud sync in b1.1 covers this.)*
 - If you forget your PIN or password, your vault can't be recovered.
 - Old passwords aren't kept. The log records only that a password changed and when.
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/commits/b1.0
 
 ---
 

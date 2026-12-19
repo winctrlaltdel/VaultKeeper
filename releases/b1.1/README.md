@@ -9,3 +9,7 @@
 The installer isn't code-signed yet, so Windows SmartScreen shows "Windows protected your PC": choose **More info → Run anyway**.
 
 Uninstalling keeps your vault (`%LOCALAPPDATA%\VaultKeeper`). See the main README for the full b1.1 patch notes.
+
+See [CHANGELOG.md](../../CHANGELOG.md) for everything new in b1.1.
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/commits/b1.1
