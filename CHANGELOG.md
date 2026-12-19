@@ -2,6 +2,20 @@
 
 All notable changes to VaultKeeper.
 
+## b1.2 — Installer fix (December 18, 2026)
+
+### Fixed
+- **The installed app closed right after starting.** The b1.1 release build was missing `VaultKeeper.pri`, the file holding the app's compiled screens, so Windows closed VaultKeeper immediately after you opened it. The release build now always includes it.
+- **Release builds are checked before packaging.** The release script stops if that file is missing, and launches the build to make sure it starts and stays open before making the installer.
+
+### Downloads
+- `VaultKeeper-Setup-b1.2.exe`: Windows installer. It installs over b1.1, and your vault data isn't touched.
+- `VaultKeeper-Firefox-1.1.0.xpi`: the Firefox add-on, signed by Mozilla. It's the same add-on as in b1.1.
+
+No other changes from b1.1. See b1.1 below for everything new in this beta series.
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/commits/b1.2
+
 ## b1.1 — Second beta (December 18, 2026)
 
 ### New

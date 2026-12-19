@@ -2,9 +2,23 @@
 
 A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
 
-**Current version: b1.1** (beta)
+**Current version: b1.2** (beta)
 
 ## Patch notes
+
+### b1.2 — Installer fix (December 18, 2026)
+
+#### Fixed
+- **The installed app closed right after starting.** The b1.1 release build was missing `VaultKeeper.pri`, the file holding the app's compiled screens, so Windows closed VaultKeeper immediately after you opened it. The release build now always includes it.
+- **Release builds are checked before packaging.** The release script stops if that file is missing, and launches the build to make sure it starts and stays open before making the installer.
+
+#### Downloads
+- `VaultKeeper-Setup-b1.2.exe`: Windows installer. It installs over b1.1, and your vault data isn't touched.
+- `VaultKeeper-Firefox-1.1.0.xpi`: the Firefox add-on, signed by Mozilla. It's the same add-on as in b1.1.
+
+No other changes from b1.1. See b1.1 below for everything new in this beta series.
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/commits/b1.2
 
 ### b1.1 — Second beta (December 18, 2026)
 
@@ -15,7 +29,7 @@ A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK
   - It syncs when you unlock, a few seconds after each change, within a minute of another PC uploading changes, and when it locks.
   - If two PCs change the same entry before syncing, the most recent change wins. Deletions and every Log line carry over.
 - **Open a synced vault on a new PC.** On the first-run screen, choose **Already use VaultKeeper on another PC? Open your synced vault**, pick your cloud storage and enter the sync passphrase. Then choose a PIN or password for that PC.
-- **Windows installer.** `VaultKeeper-Setup-b1.1.exe` installs VaultKeeper for your Windows account, with no admin rights needed. It adds a Start menu shortcut, an optional desktop shortcut and an uninstall entry in Settings → Apps. Uninstalling keeps your vault data in `%LOCALAPPDATA%\VaultKeeper`.
+- **Windows installer.** `VaultKeeper-Setup-b1.1.exe` *(use b1.2: the b1.1 installer's app doesn't start)* installs VaultKeeper for your Windows account, with no admin rights needed. It adds a Start menu shortcut, an optional desktop shortcut and an uninstall entry in Settings → Apps. Uninstalling keeps your vault data in `%LOCALAPPDATA%\VaultKeeper`.
 - **Signed Firefox add-on** (unlisted on addons.mozilla.org), so it stays installed when Firefox restarts.
 - **Drag and drop** entries onto a folder to move them, or onto *No folder* to take them out.
 - **App icon.**

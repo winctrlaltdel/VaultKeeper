@@ -27,6 +27,16 @@ try {
     if (Test-Path publish\win-x64) { Remove-Item publish\win-x64 -Recurse -Force }
     & $dotnet publish VaultKeeper.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o publish\win-x64 -nologo 2>&1 | ForEach-Object { Log "$_" }
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+    if (-not (Test-Path publish\win-x64\VaultKeeper.pri)) { throw "publish\win-x64\VaultKeeper.pri is missing; the app wouldn't start." }
+
+    Log "=== launch test ==="
+    $test = Start-Process -FilePath publish\win-x64\VaultKeeper.exe -PassThru
+    Start-Sleep -Seconds 8
+    if ($test.HasExited) { throw "The published VaultKeeper.exe closed right after starting (exit code $($test.ExitCode))." }
+    $null = $test.CloseMainWindow()
+    Start-Sleep -Seconds 2
+    if (-not $test.HasExited) { $test | Stop-Process -Force }
+    Log "VaultKeeper.exe started and stayed open."
 
     Log "=== installer ==="
     New-Item dist -ItemType Directory -Force | Out-Null

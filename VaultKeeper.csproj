@@ -20,11 +20,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Release: b1.1 (second beta) -->
-    <Version>1.1.0-beta</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
-    <InformationalVersion>b1.1</InformationalVersion>
+    <!-- Release: b1.2 (beta) -->
+    <Version>1.2.0-beta</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
+    <InformationalVersion>b1.2</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
     <Company>WinCtrlAltDel</Company>
@@ -50,5 +50,14 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.*" />
   </ItemGroup>
+
+  <!--
+    dotnet publish of an unpackaged WinUI app leaves out the app's own .pri (its compiled XAML and
+    resources), and the app then closes right after starting. Copy it into the publish folder.
+  -->
+  <Target Name="CopyAppPriToPublishDir" AfterTargets="Publish">
+    <Copy SourceFiles="$(OutDir)$(TargetName).pri" DestinationFolder="$(PublishDir)"
+          Condition="Exists('$(OutDir)$(TargetName).pri')" />
+  </Target>
 
 </Project>

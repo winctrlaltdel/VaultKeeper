@@ -1,0 +1,2 @@
+e50a3a53f508519ea8160bc9e712968c46244e6dcba9e58f4ea51064672b7e56  VaultKeeper-Setup-b1.2.exe
+d274c3bd12f4573958a352b1eaed66eade98aef882d97afd6f4abb28ecc32f64  VaultKeeper-Firefox-1.1.0.xpi
