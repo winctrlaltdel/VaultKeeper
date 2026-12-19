@@ -49,6 +49,9 @@
                         <TextBlock Text="New entry" />
                     </StackPanel>
                 </Button>
+                <Button x:Name="TemplatesButton" ToolTipService.ToolTip="New from template: card, Wi-Fi, license, note, SSH key">
+                    <FontIcon Glyph="&#xE70D;" FontSize="12" />
+                </Button>
                 <Button ToolTipService.ToolTip="Help">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE897;" FontSize="14" />
@@ -85,6 +88,12 @@
                     <FontIcon Glyph="&#xE712;" FontSize="16" />
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem Text="Settings…" Click="Settings_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE713;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="Cloud sync…" Click="CloudSync_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE753;" />
@@ -105,7 +114,28 @@
                                     <FontIcon Glyph="&#xE8D7;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
-                            <MenuFlyoutItem Text="Open data folder (for backups)" Click="OpenDataFolder_Click">
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutSubItem Text="Import">
+                                <MenuFlyoutSubItem.Icon>
+                                    <FontIcon Glyph="&#xE8B5;" />
+                                </MenuFlyoutSubItem.Icon>
+                                <MenuFlyoutItem Text="KeePass / KeePassXC database (.kdbx)…" Tag="kdbx" Click="Import_Click" />
+                                <MenuFlyoutItem Text="CSV file (Bitwarden, 1Password, LastPass, Chrome, Edge, Firefox, KeePassXC)…" Tag="csv" Click="Import_Click" />
+                                <MenuFlyoutItem Text="Bitwarden JSON export…" Tag="bitwarden" Click="Import_Click" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSubItem Text="Export">
+                                <MenuFlyoutSubItem.Icon>
+                                    <FontIcon Glyph="&#xEDE1;" />
+                                </MenuFlyoutSubItem.Icon>
+                                <MenuFlyoutItem Text="KeePass database (.kdbx, encrypted)…" Tag="kdbx" Click="Export_Click" />
+                                <MenuFlyoutItem Text="CSV file (not encrypted)…" Tag="csv" Click="Export_Click" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutItem Text="Backups…" Click="Backups_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE81C;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Open data folder" Click="OpenDataFolder_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE838;" />
                                 </MenuFlyoutItem.Icon>
@@ -159,13 +189,14 @@
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="models:FolderNavItem">
                             <Grid ColumnSpacing="12" Padding="4,6" Margin="-4,0" CornerRadius="4" Background="Transparent"
-                                  AllowDrop="True" DragOver="Folder_DragOver" DragLeave="Folder_DragLeave" Drop="Folder_Drop">
+                                  AllowDrop="True" DragOver="Folder_DragOver" DragLeave="Folder_DragLeave" Drop="Folder_Drop"
+                                  CanDrag="{x:Bind IsFolder}" DragStarting="Folder_DragStarting" DropCompleted="Folder_DropCompleted">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" />
+                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" Margin="{x:Bind Indent}" />
                                 <TextBlock Grid.Column="1" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2" Text="{x:Bind CountText}" Opacity="0.6" VerticalAlignment="Center"
                                            Style="{StaticResource CaptionTextBlockStyle}" />
@@ -280,7 +311,13 @@
                             </Grid>
 
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Style="{StaticResource AccentButtonStyle}" Click="Edit_Click">
+                                <Button x:Name="RestoreButton" Style="{StaticResource AccentButtonStyle}" Click="Restore_Click" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE777;" FontSize="14" />
+                                        <TextBlock Text="Restore" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="EditButton" Style="{StaticResource AccentButtonStyle}" Click="Edit_Click">
                                     <Button.KeyboardAccelerators>
                                         <KeyboardAccelerator Key="E" Modifiers="Control" />
                                     </Button.KeyboardAccelerators>
@@ -298,7 +335,7 @@
                                 <Button Click="DeleteEntry_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <FontIcon Glyph="&#xE74D;" FontSize="14" />
-                                        <TextBlock Text="Delete" />
+                                        <TextBlock x:Name="DeleteButtonText" Text="Delete" />
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
@@ -376,6 +413,9 @@
                                     <TextBlock x:Name="ViewNotes" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 </Border>
                             </StackPanel>
+
+                            <StackPanel x:Name="FieldsView" Spacing="4" />
+                            <StackPanel x:Name="AttachmentsView" Spacing="4" />
 
                             <TextBlock x:Name="ViewMeta" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.6"
                                        TextWrapping="Wrap" />
@@ -474,6 +514,9 @@
 
                             <TextBox x:Name="NotesBox" Header="Notes" AcceptsReturn="True" TextWrapping="Wrap"
                                      MinHeight="120" MaxHeight="320" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+
+                            <StackPanel x:Name="FieldsEdit" Spacing="8" />
+                            <StackPanel x:Name="AttachmentsEdit" Spacing="8" />
 
                             <TextBlock x:Name="ValidationText" Visibility="Collapsed" TextWrapping="Wrap"
                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}" />

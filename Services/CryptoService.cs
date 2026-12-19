@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using KeePassLib.Cryptography.KeyDerivation;
 
 namespace VaultKeeper.Services;
 
@@ -17,6 +18,33 @@ public static class CryptoService
     public const int DefaultIterations = 600_000;
 
     private const byte FormatVersion = 1;
+
+    // Argon2id (memory-hard, resists GPU guessing): 64 MiB, 3 passes, 2 lanes.
+    public const ulong Argon2Memory = 64UL * 1024 * 1024;
+    public const ulong Argon2Iterations = 3;
+    public const uint Argon2Parallelism = 2;
+
+    /// <summary>Argon2id key derivation (KeePassLib's implementation, the same one KeePass uses).</summary>
+    public static byte[] DeriveKeyArgon2id(string secret, byte[] salt)
+    {
+        byte[] secretBytes = Encoding.UTF8.GetBytes(secret);
+        byte[] message = SHA256.HashData(secretBytes);
+        CryptographicOperations.ZeroMemory(secretBytes);
+        try
+        {
+            var kdf = new Argon2Kdf(Argon2Type.ID);
+            var parameters = kdf.GetDefaultParameters();
+            parameters.SetByteArray(Argon2Kdf.ParamSalt, salt);
+            parameters.SetUInt64(Argon2Kdf.ParamIterations, Argon2Iterations);
+            parameters.SetUInt64(Argon2Kdf.ParamMemory, Argon2Memory);
+            parameters.SetUInt32(Argon2Kdf.ParamParallelism, Argon2Parallelism);
+            return kdf.Transform(message, parameters);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(message);
+        }
+    }
 
     public static byte[] RandomBytes(int count) => RandomNumberGenerator.GetBytes(count);
 

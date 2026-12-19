@@ -70,7 +70,9 @@ public sealed class VaultEntry
         }
     }
 
-    public bool NeedsAttention => ExpiryState is ExpiryState.Expired or ExpiryState.Soon;
+    public bool IsTrashed => Data.DeletedUtc is not null;
+
+    public bool NeedsAttention => !IsTrashed && (ExpiryState == ExpiryState.Expired || ExpiryState == ExpiryState.Soon);
     public bool ShowExpiryBadge => NeedsAttention;
     public string ExpiryBadgeText => ExpiryState == ExpiryState.Expired ? "Expired" : "Expires soon";
     public SolidColorBrush BadgeBrush =>
@@ -94,7 +96,8 @@ public sealed class VaultEntry
             else
             {
                 bool hit = Contains(Data.Title, term) || Contains(Data.Username, term) || Contains(Data.Url, term)
-                           || Data.Tags.Any(t => Contains(t, term));
+                           || Data.Tags.Any(t => Contains(t, term))
+                           || Data.Fields.Any(f => Contains(f.Name, term) || (!f.Protected && Contains(f.Value, term)));
                 if (!hit) return false;
             }
         }

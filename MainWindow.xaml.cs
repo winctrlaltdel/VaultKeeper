@@ -18,7 +18,8 @@ public sealed partial class MainWindow : Window
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
             .FirstOrDefault()?.InformationalVersion ?? "";
 
-    public static readonly TimeSpan AutoLockAfter = TimeSpan.FromMinutes(5);
+    private static TimeSpan? AutoLockAfter =>
+        VaultService.Instance.Settings.AutoLockMinutes is > 0 and var m ? TimeSpan.FromMinutes(m) : null;
 
     private readonly DispatcherQueueTimer _idleTimer;
 
@@ -53,19 +54,26 @@ public sealed partial class MainWindow : Window
         _idleTimer.Interval = TimeSpan.FromSeconds(15);
         _idleTimer.Tick += (_, _) =>
         {
-            if (VaultService.Instance.IsUnlocked && DateTime.UtcNow - _lastActivityUtc > AutoLockAfter)
+            if (VaultService.Instance.IsUnlocked && AutoLockAfter is TimeSpan limit && DateTime.UtcNow - _lastActivityUtc > limit)
             {
                 LockVault();
             }
         };
         _idleTimer.Start();
 
+        // Lock when Windows locks or the PC goes to sleep (if enabled in Settings).
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
         Closed += (_, _) =>
         {
             _idleTimer.Stop();
+            Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _ = ClipboardService.ClearIfOursAsync();
             Sync.OnLocking();
             _browserBridge.Stop();
+            VaultService.Instance.AutoBackupIfDue();
             VaultService.Instance.Lock();
         };
 
@@ -73,6 +81,23 @@ public sealed partial class MainWindow : Window
     }
 
     public void MarkActivity() => _lastActivityUtc = DateTime.UtcNow;
+
+    private void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect
+            or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect && VaultService.Instance.Settings.LockOnWindowsLock)
+        {
+            DispatcherQueue.TryEnqueue(() => { if (VaultService.Instance.IsUnlocked) LockVault(); });
+        }
+    }
+
+    private void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend && VaultService.Instance.Settings.LockOnSleep)
+        {
+            DispatcherQueue.TryEnqueue(() => { if (VaultService.Instance.IsUnlocked) LockVault(); });
+        }
+    }
 
     /// <summary>Raised when something outside the main screen (e.g. Firefox) changed the vault.</summary>
     public event EventHandler<string>? ExternalChange;
@@ -93,6 +118,7 @@ public sealed partial class MainWindow : Window
         CloseOpenPopups();
         _ = ClipboardService.ClearIfOursAsync();
         Sync.OnLocking();
+        VaultService.Instance.AutoBackupIfDue();
         VaultService.Instance.Lock();
         RootFrame.Navigate(typeof(LockPage));
         RootFrame.BackStack.Clear();

@@ -2,9 +2,47 @@
 
 A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
 
-**Current version: b1.3** (beta)
+**Current version: b1.4** (beta)
 
 ## Patch notes
+
+### b1.4 — Import, export, backups and richer entries (December 19, 2026)
+
+First of the betas on the way to v1.0.
+
+#### New
+- **Import** from ⋯ → **Import**:
+  - KeePass and KeePassXC databases (`.kdbx`), with password and/or key file. Groups become folders; custom fields, attachments, tags, expiry dates and old passwords come across.
+  - CSV exports from Bitwarden, 1Password, LastPass, Chrome, Edge, Firefox and KeePassXC. VaultKeeper recognises the columns by name, so most other CSVs work too.
+  - Bitwarden JSON exports, including cards, identities, hidden fields and password history.
+  - Entries you already have (same title, username, website and password) are skipped. You can put everything in a new folder.
+- **Export** from ⋯ → **Export**: to an encrypted KeePass database (KDBX 4 with Argon2id, password and optional key file), or to an unencrypted CSV after a clear warning. Exported CSV cells can't run as spreadsheet formulas.
+- **Encrypted backups** (⋯ → **Backups…**). Set a backup passphrase once, then:
+  - **Back up now** saves a `.vkbackup` file anywhere, such as a USB drive or another cloud folder.
+  - **Automatic backups** are written when VaultKeeper locks or closes, only if something changed. VaultKeeper keeps the newest 5–50 in the folder you choose.
+  - **Restore** adds back entries that are missing from your vault. It never overwrites or removes anything.
+  - Backups open on any PC with the passphrase, unlike `vault.db`, which only opens under your Windows account.
+- **Subfolders.** Right-click a folder for **New subfolder** and **Move folder to**, or drag a folder onto another one (or onto *No folder* for the top level). A folder shows the entries of its subfolders too. Deleting a folder moves its subfolders up one level.
+- **Entry templates.** The arrow next to **New entry** offers Login, Credit card, Wi-Fi network, Software license, Secure note and SSH key, each with the right icon and fields.
+- **Custom fields** on any entry, such as PINs, security answers or account numbers. Mark a field as hidden to mask it and clear it from the clipboard like a password.
+- **Attachments**: up to 5 MB per file and 10 MB per entry, encrypted with the entry. Use **Save as…** to get one back.
+- **Password history.** Old passwords are now kept, encrypted, newest first (up to 20). You can see and copy them from the **Log**.
+- **Recycle bin.** Deleted entries go to the recycle bin first. You can restore them, empty the bin, or have VaultKeeper delete them for good after 7, 30 or 90 days.
+- **Password generator** with random passwords (8–64 characters, choice of character sets, no look-alike characters) and passphrases from the EFF word list (3–10 words, separator, capitals, number). It shows an estimated strength.
+- **Settings** (⋯ → **Settings…**): auto-lock time (or never), lock when Windows locks or the PC sleeps, how long copied passwords stay on the clipboard, and recycle bin clean-up.
+
+#### Security
+- **Argon2id** now protects your PIN or password (64 MiB, 3 passes), which makes guessing much slower on graphics cards. Existing vaults switch over the next time you unlock. Backup passphrases use Argon2id too.
+
+#### Other
+- VaultKeeper is now licensed under the **GNU GPL v3** so it can use KeePassLib (GPL) for KeePass files.
+- Self-tests for import and export, the folder tree and the generator run with every build (`tests\VaultKeeper.Tests`).
+
+#### Downloads
+- `VaultKeeper-Setup-b1.4.exe`: Windows installer. It installs over earlier versions, and your vault data isn't touched.
+- `VaultKeeper-Firefox-1.1.0.xpi`: the Firefox add-on, signed by Mozilla. It's unchanged since b1.1.
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/commits/b1.4
 
 ### b1.3 — Help menu and updates (December 18, 2026)
 
@@ -123,15 +161,17 @@ The first public beta of VaultKeeper. Everything is stored and encrypted locally
 
 ## Features
 
-- **Folders**: create, rename and delete. Built-in views: *All items* (grouped by folder), *Expiring / expired* and *No folder*.
-- **Entries**: name/title, username, password, URL, tags, notes, optional expiration date and an icon.
+- **Folders and subfolders**: create, rename, move and delete. Built-in views: *All items* (grouped by folder), *Expiring / expired*, *No folder* and *Recycle bin*.
+- **Entries**: name/title, username, password, URL, tags, notes, optional expiration date, an icon, custom fields (hidden or visible) and attachments. Templates for logins, cards, Wi-Fi, licenses, secure notes and SSH keys.
+- **Import / export**: KeePass and KeePassXC (`.kdbx`), CSV from Bitwarden, 1Password, LastPass, Chrome, Edge and Firefox, and Bitwarden JSON. Export to encrypted KeePass or plain CSV.
+- **Encrypted backups**: on demand or automatic, restorable on any PC with the backup passphrase.
 - **Read-only by default**: selecting an entry shows it read-only. Click **Edit** (Ctrl+E) to change it.
-- **Log**: the **Log** button shows the entry's history: created, password changed, fields updated, expiration set or removed, moved between folders. Old passwords are not kept; only the fact and the date of each change.
+- **Log**: the **Log** button shows the entry's history: created, password changed, fields updated, expiration set or removed, moved between folders, deleted and restored. It also lists the last 20 passwords, which you can reveal or copy.
 - **Icons**: 30 built-in glyphs × 12 colors, or your own image (PNG/JPG/ICO/BMP/GIF, up to 512 KB).
-- **Search**: matches name, username, URL and tags. `#tag` searches tags only. Separate words with spaces to narrow the search.
+- **Search**: matches name, username, URL, tags and visible custom fields. `#tag` searches tags only. Separate words with spaces to narrow the search.
 - **Expiration**: entries expiring within 14 days get a badge and a warning in the detail view.
-- **Password generator**: 20 random characters, with at least one of each character type.
-- **Safety extras**: auto-lock after 5 minutes idle; copied passwords stay out of Windows clipboard history and clear after 30 seconds; lock-screen throttling after 5 wrong attempts.
+- **Password generator**: random passwords or EFF word-list passphrases, with a strength estimate.
+- **Safety extras**: auto-lock (default 5 minutes, and when Windows locks or sleeps); copied passwords stay out of Windows clipboard history and clear after 30 seconds (adjustable); lock-screen throttling after 5 wrong attempts.
 
 Shortcuts: **Ctrl+N** new entry · **Ctrl+F** search · **Ctrl+E** edit · **Ctrl+S** save · **Esc** cancel · **Ctrl+L** lock.
 
@@ -159,14 +199,14 @@ The package versions in the `.csproj` are floating (`1.8.*`, `10.0.*`), so they 
 
 It isn't stored next to the .exe on purpose. `Program Files` is read-only for normal users, and an install or update can wipe it. `%LOCALAPPDATA%` is the per-user location Windows intends for this kind of data.
 
-**Backups**: copy `vault.db` while the app is closed. The copy only opens under **the same Windows account** (see DPAPI below). If you plan to move to a new PC, see the limitations at the end.
+**Backups**: use ⋯ → **Backups…**. Backups are encrypted with a backup passphrase and open on any PC. A plain copy of `vault.db` only opens under **the same Windows account** (see DPAPI below).
 
 ## Security design
 
 The PIN or password is **never stored** in any form, not even as a hash. Instead:
 
 ```
-PIN / password ──PBKDF2-HMAC-SHA256, 600,000 iterations, random 16-byte salt──► key-encryption key (KEK, in memory only)
+PIN / password ──Argon2id (64 MiB, 3 passes, 2 lanes), random 16-byte salt──► key-encryption key (KEK, in memory only)
 
 random 256-bit vault key ──AES-256-GCM with the KEK──► wrapped key
 wrapped key ──Windows DPAPI (CurrentUser)──► stored in the `meta` table
@@ -181,11 +221,9 @@ wrapped key ──Windows DPAPI (CurrentUser)──► stored in the `meta` tabl
 
 ### Known limitations / possible next steps
 
-- **Moving to a new PC**: DPAPI blobs don't move between machines. An *Export / Import* feature (an encrypted file protected by a separate export password) would be the right way to add this.
-- **Argon2id** is more resistant to GPU guessing than PBKDF2. Swapping it in needs a NuGet package (e.g. `Konscious.Security.Cryptography.Argon2`). The `kdf` meta value is already there so the format can be migrated.
+- **Moving to a new PC**: DPAPI blobs don't move between machines. Use cloud sync, an encrypted backup, or a KeePass export.
+- Vaults created before b1.4 used PBKDF2-SHA256 (600,000 iterations); they're re-wrapped with Argon2id on the next unlock. The cloud sync copy still uses PBKDF2 so older versions on other PCs can open it.
 - Decrypted entries stay in managed memory (strings) while the vault is unlocked. That's typical for .NET apps, but it isn't immune to memory dumps.
-- **Windows Hello** unlock would be a natural addition, using `KeyCredentialManager` to protect an extra copy of the wrapped key.
-- Old password values aren't kept in the log. That could be added as encrypted "previous passwords" if you want it.
 
 ## Project layout
 
@@ -195,10 +233,21 @@ MainWindow.xaml(.cs)     frame host, navigation, auto-lock, closing dialogs on l
 Views/SetupPage          first run: choose PIN (4-8 digits) or password (8+ chars)
 Views/LockPage           unlock screen with lockout countdown
 Views/VaultPage          main screen: folders | entry list | view / edit pane
-Services/CryptoService   PBKDF2, AES-GCM, blob format
+Services/CryptoService   Argon2id, PBKDF2, AES-GCM, blob format
+Services/ImportExport    KeePass (KeePassLib), CSV and Bitwarden import/export
+Services/VaultService.Transfer  importing into the vault, encrypted backups and restore
+Views/TransferDialogs    import, export and backup dialogs
+Views/GeneratorDialog    password and passphrase generator
+tests/VaultKeeper.Tests  self-tests (run by build.bat)
 Services/VaultService    key hierarchy, unlock/lock, encrypted CRUD, history diffing
 Services/VaultDatabase   SQLite schema and queries (encrypted blobs only)
 Services/ClipboardService  history-excluded copy with auto-clear
 Models/                  EntryData (encrypted payload), VaultEntry (UI model), icons, etc.
 Helpers/                 colors, images, URLs, formatting, password generator
 ```
+
+## License
+
+VaultKeeper is free software under the [GNU General Public License v3](LICENSE).
+
+It uses [KeePassLib](https://keepass.info/) (GPL v2 or later) through the `pt.KeePassLibStd` package for Argon2id and KeePass files, and the [EFF large word list](https://www.eff.org/dice) (CC BY 3.0 US) for passphrases.

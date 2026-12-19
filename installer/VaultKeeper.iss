@@ -1,6 +1,6 @@
 ; VaultKeeper installer (Inno Setup 6). Built by release.bat from the files in publish\win-x64.
-#define AppVersion "1.3.0"
-#define AppLabel "b1.3"
+#define AppVersion "1.4.0"
+#define AppLabel "b1.4"
 
 [Setup]
 AppId={{8F5B0E3A-6C2D-4E1F-9A7B-2D4C6E8F1A3B}
@@ -39,6 +39,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\VaultKeeper"; Filename: "{app}\VaultKeeper.exe"

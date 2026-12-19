@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -21,7 +22,8 @@ public sealed partial class VaultPage : Page
     private readonly VaultService _vault = VaultService.Instance;
 
     private List<VaultFolder> _folders = new();
-    private List<VaultEntry> _entries = new();
+    private List<VaultEntry> _entries = new(); // everything except the recycle bin
+    private List<VaultEntry> _trash = new();
     private List<FolderNavItem> _navItems = new();
     private FolderNavItem? _currentNav;
 
@@ -38,13 +40,16 @@ public sealed partial class VaultPage : Page
     {
         InitializeComponent();
         GlyphGrid.ItemsSource = IconCatalog.Glyphs;
+        BuildTemplatesMenu();
         ColorGrid.ItemsSource = IconCatalog.Colors;
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        int purged = _vault.PurgeRecycleBin(_vault.Settings.RecycleBinDays);
         Reload(FolderNavItem.AllKey, null);
+        if (purged > 0) ShowToast($"Emptied {purged} old entr{(purged == 1 ? "y" : "ies")} from the recycle bin.", InfoBarSeverity.Informational);
         var sync = App.MainWindow!.Sync;
         sync.StatusChanged += Sync_StatusChanged;
         sync.RemoteChangesApplied += Sync_RemoteChangesApplied;
@@ -107,6 +112,24 @@ public sealed partial class VaultPage : Page
     private async void ReportProblem_Click(object sender, RoutedEventArgs e) =>
         await Windows.System.Launcher.LaunchUriAsync(new Uri(AppInfo.IssuesUrl));
 
+    private async void Import_Click(object sender, RoutedEventArgs e)
+    {
+        if (await TransferDialogs.ImportAsync(XamlRoot, (sender as FrameworkElement)?.Tag as string ?? "csv")) Reload();
+    }
+
+    private async void Export_Click(object sender, RoutedEventArgs e) =>
+        await TransferDialogs.ExportAsync(XamlRoot, (sender as FrameworkElement)?.Tag as string ?? "csv");
+
+    private async void Backups_Click(object sender, RoutedEventArgs e)
+    {
+        if (await TransferDialogs.BackupsAsync(XamlRoot)) Reload();
+    }
+
+    private async void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        if (await SettingsDialog.ShowAsync(XamlRoot)) ShowToast("Settings saved.");
+    }
+
     private async void Biometric_Click(object sender, RoutedEventArgs e)
     {
         var message = await AutoLoginDialogs.ShowBiometricSetupAsync(XamlRoot);
@@ -160,7 +183,9 @@ public sealed partial class VaultPage : Page
     private void Reload(string? navKey = null, string? selectEntryId = null)
     {
         _folders = _vault.GetFolders();
-        _entries = _vault.GetEntries();
+        var all = _vault.GetEntries();
+        _entries = all.Where(e => !e.IsTrashed).ToList();
+        _trash = all.Where(e => e.IsTrashed).ToList();
         BuildNav(navKey ?? _currentNav?.Key ?? FolderNavItem.AllKey);
         RefreshEntries(selectEntryId ?? _selected?.Id);
     }
@@ -174,16 +199,20 @@ public sealed partial class VaultPage : Page
             new() { Kind = NavKind.All, Name = "All items", Glyph = "\uE71D", Count = _entries.Count },
             new() { Kind = NavKind.Attention, Name = "Expiring / expired", Glyph = "\uE823", Count = _entries.Count(e => e.NeedsAttention) },
             new() { Kind = NavKind.Unfiled, Name = "No folder", Glyph = "\uE8A5", Count = _entries.Count(IsUnfiled) },
+            new() { Kind = NavKind.Trash, Name = "Recycle bin", Glyph = "\uE74D", Count = _trash.Count },
         };
-        foreach (var folder in _folders)
+        foreach (var node in FolderTree.Order(_folders))
         {
+            var ids = FolderTree.SelfAndDescendants(_folders, node.Folder.Id);
             _navItems.Add(new FolderNavItem
             {
                 Kind = NavKind.Folder,
-                FolderId = folder.Id,
-                Name = folder.Name,
+                FolderId = node.Folder.Id,
+                Name = node.Folder.Name,
+                Path = node.Path,
+                Depth = node.Depth,
                 Glyph = "\uE8B7",
-                Count = _entries.Count(e => e.FolderId == folder.Id),
+                Count = _entries.Count(e => e.FolderId is not null && ids.Contains(e.FolderId)),
             });
         }
 
@@ -211,7 +240,7 @@ public sealed partial class VaultPage : Page
         }
         else
         {
-            ListHeader.Text = nav.Name;
+            ListHeader.Text = nav.Path ?? nav.Name;
             groups = nav.Kind switch
             {
                 NavKind.All => GroupByFolder(_entries),
@@ -221,7 +250,12 @@ public sealed partial class VaultPage : Page
                     new($"Expiring within {VaultEntry.ExpiringSoonDays} days", Sorted(_entries.Where(e => e.ExpiryState == ExpiryState.Soon))),
                 },
                 NavKind.Unfiled => new List<EntryGroup> { new("No folder", Sorted(_entries.Where(IsUnfiled))) },
-                _ => new List<EntryGroup> { new(nav.Name, Sorted(_entries.Where(e => e.FolderId == nav.FolderId))) },
+                NavKind.Trash => new List<EntryGroup>
+                {
+                    new("Recycle bin", _trash.OrderByDescending(e => e.Data.DeletedUtc)),
+                },
+                _ => GroupByFolder(_entries.Where(e => e.FolderId is not null
+                        && FolderTree.SelfAndDescendants(_folders, nav.FolderId!).Contains(e.FolderId))),
             };
             groups.RemoveAll(g => g.Count == 0);
         }
@@ -231,7 +265,9 @@ public sealed partial class VaultPage : Page
         EmptyListText.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyListText.Text = query.Length > 0
             ? "No entries match your search."
-            : "Nothing here yet. Select \"New entry\" to add one.";
+            : nav.Kind == NavKind.Trash
+                ? "The recycle bin is empty."
+                : "Nothing here yet. Select \"New entry\" to add one.";
 
         var selected = selectEntryId is null ? null : groups.SelectMany(g => g).FirstOrDefault(e => e.Id == selectEntryId);
 
@@ -252,10 +288,10 @@ public sealed partial class VaultPage : Page
     {
         var groups = new List<EntryGroup>();
         var list = entries.ToList();
-        foreach (var folder in _folders)
+        foreach (var node in FolderTree.Order(_folders))
         {
-            var inFolder = list.Where(e => e.FolderId == folder.Id).ToList();
-            if (inFolder.Count > 0) groups.Add(new EntryGroup(folder.Name, Sorted(inFolder)));
+            var inFolder = list.Where(e => e.FolderId == node.Folder.Id).ToList();
+            if (inFolder.Count > 0) groups.Add(new EntryGroup(node.Path, Sorted(inFolder)));
         }
         var unfiled = list.Where(IsUnfiled).ToList();
         if (unfiled.Count > 0) groups.Add(new EntryGroup("No folder", Sorted(unfiled)));
@@ -266,7 +302,7 @@ public sealed partial class VaultPage : Page
         entries.OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase);
 
     private string FolderName(string? folderId) =>
-        folderId is null ? "No folder" : _folders.FirstOrDefault(f => f.Id == folderId)?.Name ?? "No folder";
+        folderId is null ? "No folder" : FolderTree.Order(_folders).FirstOrDefault(n => n.Folder.Id == folderId)?.Path ?? "No folder";
 
     // =====================================================================
     // List / folder / search events
@@ -320,6 +356,9 @@ public sealed partial class VaultPage : Page
 
     private void ShowEntry(VaultEntry entry)
     {
+        RestoreButton.Visibility = Vis(entry.IsTrashed);
+        EditButton.Visibility = Vis(!entry.IsTrashed);
+        DeleteButtonText.Text = entry.IsTrashed ? "Delete permanently" : "Delete";
         _selected = entry;
         var d = entry.Data;
 
@@ -346,8 +385,10 @@ public sealed partial class VaultPage : Page
 
         NotesRow.Visibility = Vis(d.Notes.Length > 0);
         ViewNotes.Text = d.Notes;
+        BuildFieldsView(d);
+        BuildAttachmentsView(d);
 
-        switch (entry.ExpiryState)
+        switch (entry.IsTrashed ? ExpiryState.None : entry.ExpiryState)
         {
             case ExpiryState.Expired:
                 ViewExpiryBar.Severity = InfoBarSeverity.Error;
@@ -372,6 +413,14 @@ public sealed partial class VaultPage : Page
                 ViewExpiryBar.IsOpen = false;
                 break;
         }
+        if (entry.IsTrashed)
+        {
+            ViewExpiryBar.Severity = InfoBarSeverity.Warning;
+            ViewExpiryBar.Title = "In the recycle bin";
+            ViewExpiryBar.Message = $"Moved here {Formatting.LocalTime(entry.Data.DeletedUtc!.Value)}. Restore it to edit or use it." +
+                (_vault.Settings.RecycleBinDays > 0 ? $" It's deleted for good after {_vault.Settings.RecycleBinDays} days." : "");
+            ViewExpiryBar.IsOpen = true;
+        }
 
         ViewMeta.Text = $"Created {Formatting.LocalTime(entry.CreatedUtc)}  ·  Last modified {Formatting.LocalTime(entry.UpdatedUtc)}";
     }
@@ -394,6 +443,35 @@ public sealed partial class VaultPage : Page
     private void OpenUrl_Click(object sender, RoutedEventArgs e) => _ = OpenUrlAsync(_selected);
     private void History_Click(object sender, RoutedEventArgs e) => _ = ShowHistoryAsync(_selected);
     private void DeleteEntry_Click(object sender, RoutedEventArgs e) => _ = DeleteEntryAsync(_selected);
+
+    private void Restore_Click(object sender, RoutedEventArgs e) => RestoreEntry(_selected);
+
+    private void RestoreEntry(VaultEntry? entry)
+    {
+        if (entry is null || !entry.IsTrashed) return;
+        _vault.RestoreEntry(entry);
+        Reload(FolderNavItem.KeyFor(IsUnfiled(entry) ? null : entry.FolderId), entry.Id);
+        ShowToast($"\"{entry.Title}\" restored.");
+    }
+
+    private async Task EmptyRecycleBinAsync()
+    {
+        if (_trash.Count == 0) return;
+        var dialog = new ContentDialog
+        {
+            Title = "Empty the recycle bin?",
+            Content = $"{_trash.Count} entr{(_trash.Count == 1 ? "y" : "ies")} and their logs will be permanently deleted. This can't be undone.",
+            PrimaryButtonText = "Empty recycle bin",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        foreach (var e in _trash) _vault.DeleteEntry(e.Id);
+        _selected = null;
+        Reload();
+        ShowToast("Recycle bin emptied.");
+    }
 
     private void CopyUsername(VaultEntry? entry)
     {
@@ -458,6 +536,52 @@ public sealed partial class VaultPage : Page
             panel.Children.Add(new TextBlock { Text = "No history recorded." });
         }
 
+        if (entry.Data.PasswordHistory.Count > 0)
+        {
+            panel.Children.Insert(0, new TextBlock
+            {
+                Text = "Previous passwords",
+                Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+            });
+            int at = 1;
+            foreach (var old in entry.Data.PasswordHistory)
+            {
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var text = new StackPanel { Spacing = 2 };
+                var value = new TextBlock { Text = HiddenPassword, FontFamily = new FontFamily("Consolas"), IsTextSelectionEnabled = true };
+                text.Children.Add(value);
+                text.Children.Add(new TextBlock
+                {
+                    Text = "Replaced " + Formatting.LocalTime(old.ChangedUtc),
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                    Opacity = 0.7,
+                });
+                var show = new ToggleButton { Content = new FontIcon { Glyph = "\uE7B3", FontSize = 14 } };
+                ToolTipService.SetToolTip(show, "Show / hide");
+                show.Checked += (_, _) => value.Text = old.Password;
+                show.Unchecked += (_, _) => value.Text = HiddenPassword;
+                var copy = new Button { Content = new FontIcon { Glyph = "\uE8C8", FontSize = 14 } };
+                ToolTipService.SetToolTip(copy, "Copy (clears after a while)");
+                var secret = old.Password;
+                copy.Click += (_, _) => { ClipboardService.CopySecret(secret, DispatcherQueue); ShowToast("Previous password copied."); };
+                Grid.SetColumn(show, 1);
+                Grid.SetColumn(copy, 2);
+                row.Children.Add(text);
+                row.Children.Add(show);
+                row.Children.Add(copy);
+                panel.Children.Insert(at++, row);
+            }
+            panel.Children.Insert(at, new TextBlock
+            {
+                Text = "Changes",
+                Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+                Margin = new Thickness(0, 8, 0, 0),
+            });
+        }
+
         var dialog = new ContentDialog
         {
             Title = $"Log: {entry.Title}",
@@ -472,9 +596,17 @@ public sealed partial class VaultPage : Page
     private async Task DeleteEntryAsync(VaultEntry? entry)
     {
         if (entry is null) return;
+        if (!entry.IsTrashed)
+        {
+            _vault.TrashEntry(entry);
+            if (_editingEntry?.Id == entry.Id) { _isEditing = false; _editingEntry = null; }
+            Reload();
+            ShowToast($"\"{entry.Title}\" moved to the recycle bin.");
+            return;
+        }
         var dialog = new ContentDialog
         {
-            Title = "Delete this entry?",
+            Title = "Delete this entry permanently?",
             Content = $"\"{entry.Title}\" and its log will be permanently deleted. This can't be undone.",
             PrimaryButtonText = "Delete",
             CloseButtonText = "Cancel",
@@ -487,7 +619,7 @@ public sealed partial class VaultPage : Page
         if (_selected?.Id == entry.Id) _selected = null;
         if (_editingEntry?.Id == entry.Id) { _isEditing = false; _editingEntry = null; }
         Reload();
-        ShowToast("Entry deleted.");
+        ShowToast("Entry deleted permanently.");
     }
 
     // =====================================================================
@@ -501,11 +633,13 @@ public sealed partial class VaultPage : Page
         if (_selected is not null) BeginEdit(_selected);
     }
 
-    private void BeginEdit(VaultEntry? entry)
+    private void BeginEdit(VaultEntry? entry) => BeginEdit(entry, null);
+
+    private void BeginEdit(VaultEntry? entry, EntryTemplate? template)
     {
         _isEditing = true;
         _editingEntry = entry;
-        _draft = entry?.Data.Clone() ?? new EntryData();
+        _draft = entry?.Data.Clone() ?? template?.Create() ?? new EntryData();
 
         EditHeader.Text = entry is null ? "New entry" : "Edit entry";
         TitleBox.Text = _draft.Title;
@@ -516,6 +650,8 @@ public sealed partial class VaultPage : Page
         UrlBox.Text = _draft.Url;
         TagsBox.Text = string.Join(", ", _draft.Tags);
         NotesBox.Text = _draft.Notes;
+        BuildFieldsEditor();
+        BuildAttachmentsEditor();
 
         // Set the date before the toggle so the Toggled handler doesn't overwrite it.
         ExpiresPicker.Date = _draft.ExpiresOn is DateOnly d ? new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue)) : null;
@@ -523,7 +659,7 @@ public sealed partial class VaultPage : Page
         ExpiresPicker.IsEnabled = _draft.ExpiresEnabled;
 
         var choices = new List<FolderChoice> { new(null, "No folder") };
-        choices.AddRange(_folders.Select(f => new FolderChoice(f.Id, f.Name)));
+        choices.AddRange(FolderTree.Order(_folders).Select(n => new FolderChoice(n.Folder.Id, n.Path)));
         FolderCombo.ItemsSource = choices;
         var folderId = entry is not null
             ? entry.FolderId
@@ -563,6 +699,7 @@ public sealed partial class VaultPage : Page
         _draft.Url = UrlBox.Text.Trim();
         _draft.Tags = ParseTags(TagsBox.Text);
         _draft.Notes = NotesBox.Text.TrimEnd();
+        _draft.Fields = ReadFieldsEditor();
         _draft.ExpiresEnabled = ExpiresToggle.IsOn;
         _draft.ExpiresOn = ExpiresToggle.IsOn ? expiresOn : null;
         var folderId = (FolderCombo.SelectedItem as FolderChoice)?.Id;
@@ -626,9 +763,11 @@ public sealed partial class VaultPage : Page
     private void EditRevealToggle_Changed(object sender, RoutedEventArgs e) =>
         PasswordField.PasswordRevealMode = EditRevealToggle.IsChecked == true ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
 
-    private void Generate_Click(object sender, RoutedEventArgs e)
+    private async void Generate_Click(object sender, RoutedEventArgs e)
     {
-        PasswordField.Password = PasswordGenerator.Generate(20);
+        var generated = await GeneratorDialog.ShowAsync(XamlRoot);
+        if (generated is null) return;
+        PasswordField.Password = generated;
         EditRevealToggle.IsChecked = true; // show what was generated
     }
 
@@ -738,11 +877,11 @@ public sealed partial class VaultPage : Page
         if (_currentNav is { Kind: NavKind.Folder } nav) _ = DeleteFolderAsync(nav);
     }
 
-    private async Task AddFolderAsync()
+    private async Task AddFolderAsync(string? parentId = null)
     {
-        var name = await PromptAsync("New folder", "", "Create");
+        var name = await PromptAsync(parentId is null ? "New folder" : $"New folder in \"{FolderName(parentId)}\"", "", "Create");
         if (name is null) return;
-        var folder = _vault.AddFolder(name);
+        var folder = _vault.AddFolder(name, parentId);
         Reload(FolderNavItem.KeyFor(folder.Id), null);
     }
 
@@ -761,7 +900,9 @@ public sealed partial class VaultPage : Page
         var dialog = new ContentDialog
         {
             Title = $"Delete folder \"{nav.Name}\"?",
-            Content = "The folder is removed. Its entries are kept and moved to \"No folder\".",
+            Content = _folders.Any(f => f.ParentId == folderId)
+                ? "The folder is removed. Its entries are kept and moved to \"No folder\", and its subfolders move up one level."
+                : "The folder is removed. Its entries are kept and moved to \"No folder\".",
             PrimaryButtonText = "Delete folder",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -901,10 +1042,18 @@ public sealed partial class VaultPage : Page
                 () => { _currentNav = target; BeginEdit(null); }));
         }
 
+        if (nav is { Kind: NavKind.Trash })
+        {
+            menu.Items.Clear();
+            menu.Items.Add(MenuItem("Empty recycle bin", "\uE74D", () => _ = EmptyRecycleBinAsync(), enabled: _trash.Count > 0));
+        }
+
         if (nav is { Kind: NavKind.Folder } folder)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MenuItem("New subfolder", "\uE8F4", () => _ = AddFolderAsync(folder.FolderId)));
             menu.Items.Add(MenuItem("Rename folder", "\uE8AC", () => _ = RenameFolderAsync(folder)));
+            menu.Items.Add(BuildMoveFolderMenu(folder));
             menu.Items.Add(MenuItem("Delete folder", "\uE74D", () => _ = DeleteFolderAsync(folder)));
         }
 
@@ -925,6 +1074,14 @@ public sealed partial class VaultPage : Page
 
             var d = entry.Data;
             menu.Items.Add(new MenuFlyoutSeparator());
+            if (entry.IsTrashed)
+            {
+                menu.Items.Add(MenuItem("Restore", "\uE777", () => RestoreEntry(entry)));
+                menu.Items.Add(MenuItem("View log", "\uE81C", () => _ = ShowHistoryAsync(entry)));
+                menu.Items.Add(MenuItem("Delete permanently", "\uE74D", () => _ = DeleteEntryAsync(entry)));
+                ShowContextMenu(menu, sender, args);
+                return;
+            }
             menu.Items.Add(MenuItem("Edit", "\uE70F", () => BeginEdit(entry)));
             menu.Items.Add(MenuItem("Clone", "\uE8C8", () => CloneEntry(entry)));
 
@@ -932,10 +1089,10 @@ public sealed partial class VaultPage : Page
             var unfiled = MenuItem("No folder", "\uE8A5", () => MoveEntry(entry, null), enabled: !IsUnfiled(entry));
             move.Items.Add(unfiled);
             if (_folders.Count > 0) move.Items.Add(new MenuFlyoutSeparator());
-            foreach (var f in _folders)
+            foreach (var n in FolderTree.Order(_folders))
             {
-                var folderId = f.Id;
-                move.Items.Add(MenuItem(f.Name, "\uE8B7", () => MoveEntry(entry, folderId), enabled: entry.FolderId != f.Id));
+                var folderId = n.Folder.Id;
+                move.Items.Add(MenuItem(n.Path, "\uE8B7", () => MoveEntry(entry, folderId), enabled: entry.FolderId != folderId));
             }
             menu.Items.Add(move);
 
@@ -953,7 +1110,7 @@ public sealed partial class VaultPage : Page
 
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(MenuItem("View log", "\uE81C", () => _ = ShowHistoryAsync(entry)));
-            menu.Items.Add(MenuItem("Delete", "\uE74D", () => _ = DeleteEntryAsync(entry)));
+            menu.Items.Add(MenuItem("Move to recycle bin", "\uE74D", () => _ = DeleteEntryAsync(entry)));
         }
 
         ShowContextMenu(menu, sender, args);
@@ -973,6 +1130,7 @@ public sealed partial class VaultPage : Page
             e.Cancel = true;
             return;
         }
+        _draggedFolder = null;
         e.Data.SetText(_draggedEntry.Title); // never the password
         e.Data.RequestedOperation = DataPackageOperation.Move;
     }
@@ -980,10 +1138,12 @@ public sealed partial class VaultPage : Page
     private void EntriesList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggedEntry = null;
 
     private bool CanDropOn(FolderNavItem? nav) =>
+        _draggedFolder is not null ? CanDropFolderOn(nav) :
         _draggedEntry is not null && nav is not null && nav.Kind switch
         {
             NavKind.Folder => _draggedEntry.FolderId != nav.FolderId,
-            NavKind.Unfiled => !IsUnfiled(_draggedEntry),
+            NavKind.Unfiled => !IsUnfiled(_draggedEntry) && !_draggedEntry.IsTrashed,
+            NavKind.Trash => !_draggedEntry.IsTrashed,
             _ => false, // "All items" and "Expiring / expired" aren't places
         };
 
@@ -993,7 +1153,14 @@ public sealed partial class VaultPage : Page
         if (CanDropOn(nav))
         {
             e.AcceptedOperation = DataPackageOperation.Move;
-            e.DragUIOverride.Caption = nav!.Kind == NavKind.Unfiled ? "Remove from folder" : $"Move to {nav.Name}";
+            e.DragUIOverride.Caption = _draggedFolder is not null
+                ? (nav!.Kind == NavKind.Folder ? $"Move into {nav.Name}" : "Move to top level")
+                : nav!.Kind switch
+            {
+                NavKind.Unfiled => "Remove from folder",
+                NavKind.Trash => "Move to recycle bin",
+                _ => $"Move to {nav.Name}",
+            };
             e.DragUIOverride.IsGlyphVisible = false;
             SetDropHighlight(sender, true);
         }
@@ -1009,12 +1176,21 @@ public sealed partial class VaultPage : Page
     {
         SetDropHighlight(sender, false);
         var nav = (sender as FrameworkElement)?.DataContext as FolderNavItem;
+        if (_draggedFolder is FolderNavItem dragged)
+        {
+            _draggedFolder = null;
+            if (nav is null || !CanDropFolderOn(nav, dragged)) return;
+            var parent = nav.Kind == NavKind.Folder ? nav.FolderId : null;
+            DispatcherQueue.TryEnqueue(() => MoveFolder(dragged, parent));
+            return;
+        }
         var entry = _draggedEntry;
         if (entry is null || nav is null || !CanDropOn(nav)) return;
         _draggedEntry = null;
         var folderId = nav.Kind == NavKind.Folder ? nav.FolderId : null;
         // Let the drag finish before the lists are rebuilt.
-        DispatcherQueue.TryEnqueue(() => MoveEntry(entry, folderId));
+        if (nav.Kind == NavKind.Trash) DispatcherQueue.TryEnqueue(() => _ = DeleteEntryAsync(entry));
+        else DispatcherQueue.TryEnqueue(() => MoveEntry(entry, folderId));
     }
 
     private static void SetDropHighlight(object target, bool on)

@@ -191,7 +191,7 @@ public sealed partial class VaultService
                 return SyncSetupStatus.WrongPassphrase;
             }
 
-            var record = await Task.Run(() => WrapKey(key, localSecret, CryptoService.DefaultIterations));
+            var record = await Task.Run(() => WrapKey(key, localSecret));
             SaveKeyRecord(record, localType);
             var settings = new Dictionary<string, byte[]>
             {

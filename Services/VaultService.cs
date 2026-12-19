@@ -71,7 +71,7 @@ public sealed partial class VaultService
     {
         if (IsInitialized) throw new InvalidOperationException("A vault already exists.");
         var vaultKey = CryptoService.RandomBytes(CryptoService.KeySize);
-        var record = await Task.Run(() => WrapKey(vaultKey, secret, CryptoService.DefaultIterations));
+        var record = await Task.Run(() => WrapKey(vaultKey, secret));
         SaveKeyRecord(record, type);
         _vaultKey = vaultKey;
         EnsureSyncIdentity();
@@ -88,6 +88,13 @@ public sealed partial class VaultService
             case UnlockStatus.Success:
                 _db.DeleteMeta(Meta.FailedAttempts, Meta.LockoutUntil);
                 _vaultKey = key;
+                if (_db.GetMetaString(Meta.Kdf) != KdfArgon2id)
+                {
+                    // Vaults from b1.3 and earlier used PBKDF2: re-protect with Argon2id now that we have the PIN.
+                    var type = CurrentCredentialType;
+                    var upgraded = await Task.Run(() => WrapKey(key!, secret));
+                    SaveKeyRecord(upgraded, type);
+                }
                 return new UnlockResult(UnlockStatus.Success);
 
             case UnlockStatus.WrongSecret:
@@ -130,7 +137,7 @@ public sealed partial class VaultService
             CryptographicOperations.ZeroMemory(verified);
         }
 
-        var record = await Task.Run(() => WrapKey(key, newSecret, CryptoService.DefaultIterations));
+        var record = await Task.Run(() => WrapKey(key, newSecret));
         SaveKeyRecord(record, newType);
         return true;
     }
@@ -146,12 +153,16 @@ public sealed partial class VaultService
         return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
+    private const string KdfArgon2id = "argon2id";
+
     private sealed record KeyRecord(byte[] Salt, int Iterations, byte[] ProtectedWrappedKey);
 
-    private static KeyRecord WrapKey(byte[] vaultKey, string secret, int iterations)
+    /// <summary>Wraps the vault key under a PIN/password with Argon2id (iterations field = 0).</summary>
+    private static KeyRecord WrapKey(byte[] vaultKey, string secret)
     {
         var salt = CryptoService.RandomBytes(CryptoService.SaltSize);
-        var kek = CryptoService.DeriveKey(secret, salt, iterations);
+        const int iterations = 0;
+        var kek = CryptoService.DeriveKeyArgon2id(secret, salt);
         try
         {
             var wrapped = CryptoService.Encrypt(kek, vaultKey, CryptoService.Aad("vault-key"));
@@ -172,7 +183,7 @@ public sealed partial class VaultService
         _db.SetMetaMany(new Dictionary<string, byte[]>
         {
             [Meta.CredentialType] = Encoding.UTF8.GetBytes(type == CredentialType.Password ? "password" : "pin"),
-            [Meta.Kdf] = Encoding.UTF8.GetBytes("pbkdf2-sha256"),
+            [Meta.Kdf] = Encoding.UTF8.GetBytes(KdfArgon2id),
             [Meta.Salt] = record.Salt,
             [Meta.Iterations] = Encoding.UTF8.GetBytes(record.Iterations.ToString(CultureInfo.InvariantCulture)),
             [Meta.WrappedKey] = record.ProtectedWrappedKey,
@@ -195,7 +206,9 @@ public sealed partial class VaultService
             return (UnlockStatus.WrongWindowsAccount, null);
         }
 
-        var kek = CryptoService.DeriveKey(secret, salt, iterations);
+        var kek = _db.GetMetaString(Meta.Kdf) == KdfArgon2id
+            ? CryptoService.DeriveKeyArgon2id(secret, salt)
+            : CryptoService.DeriveKey(secret, salt, iterations);
         try
         {
             return (UnlockStatus.Success, CryptoService.Decrypt(kek, wrapped, CryptoService.Aad("vault-key")));
@@ -233,7 +246,7 @@ public sealed partial class VaultService
             try
             {
                 var data = OpenJson<FolderData>(row.Data, FolderAad(row.Id));
-                list.Add(new VaultFolder(row.Id, data.Name, row.SortOrder));
+                list.Add(new VaultFolder(row.Id, data.Name, row.SortOrder, data.ParentId));
             }
             catch (CryptographicException ex)
             {
@@ -243,22 +256,39 @@ public sealed partial class VaultService
         return list;
     }
 
-    public VaultFolder AddFolder(string name)
+    public VaultFolder AddFolder(string name, string? parentId = null)
     {
         var id = Guid.NewGuid().ToString("N");
-        var sort = _db.InsertFolder(id, SealJson(new FolderData(name.Trim()), FolderAad(id)));
+        var sort = _db.InsertFolder(id, SealJson(new FolderData(name.Trim(), parentId), FolderAad(id)));
         OnDataChanged();
-        return new VaultFolder(id, name.Trim(), sort);
+        return new VaultFolder(id, name.Trim(), sort, parentId);
     }
 
     public void RenameFolder(string folderId, string newName)
     {
-        _db.UpdateFolder(folderId, SealJson(new FolderData(newName.Trim()), FolderAad(folderId)));
+        var parent = GetFolders().FirstOrDefault(f => f.Id == folderId)?.ParentId;
+        _db.UpdateFolder(folderId, SealJson(new FolderData(newName.Trim(), parent), FolderAad(folderId)));
+        OnDataChanged();
+    }
+
+    /// <summary>Moves a folder under another folder (or to the top level with null).</summary>
+    public void MoveFolder(string folderId, string? newParentId)
+    {
+        var folders = GetFolders();
+        var folder = folders.FirstOrDefault(f => f.Id == folderId) ?? throw new InvalidOperationException("Folder not found.");
+        if (newParentId is not null && FolderTree.SelfAndDescendants(folders, folderId).Contains(newParentId))
+            throw new InvalidOperationException("A folder can't be moved inside itself.");
+        _db.UpdateFolder(folderId, SealJson(new FolderData(folder.Name, newParentId), FolderAad(folderId)));
         OnDataChanged();
     }
 
     public void DeleteFolder(string folderId)
     {
+        // Subfolders move up to the deleted folder's parent.
+        var folders = GetFolders();
+        var parentId = folders.FirstOrDefault(f => f.Id == folderId)?.ParentId;
+        foreach (var child in folders.Where(f => f.ParentId == folderId))
+            _db.UpdateFolder(child.Id, SealJson(new FolderData(child.Name, parentId), FolderAad(child.Id)));
         var name = FolderName(folderId);
         var history = _db.GetEntryIdsInFolder(folderId)
             .Select(id => (id, SealJson(new HistoryRecord("Moved", $"Folder \"{name}\" was deleted; moved to \"No folder\""), HistoryAad(id))))
@@ -316,6 +346,7 @@ public sealed partial class VaultService
     {
         var before = entry.Data;
         var after = updated.Clone();
+        const int MaxPasswordHistory = 20;
 
         var changed = new List<string>();
         if (!Same(before.Title, after.Title)) changed.Add("Name/Title");
@@ -332,7 +363,14 @@ public sealed partial class VaultService
         var events = new List<HistoryRecord>();
         if (!Same(before.Password, after.Password))
         {
-            events.Add(new HistoryRecord("Password changed", null));
+            events.Add(new HistoryRecord("Password changed", "The previous password is kept under Previous passwords in this log."));
+            after.PasswordHistory = before.PasswordHistory.Select(h => h with { }).ToList();
+            if (before.Password.Length > 0)
+            {
+                after.PasswordHistory.Insert(0, new PasswordHistoryItem(before.Password, DateTimeOffset.UtcNow));
+                if (after.PasswordHistory.Count > MaxPasswordHistory)
+                    after.PasswordHistory.RemoveRange(MaxPasswordHistory, after.PasswordHistory.Count - MaxPasswordHistory);
+            }
         }
         if (before.ExpiresEnabled != after.ExpiresEnabled || before.ExpiresOn != after.ExpiresOn)
         {
@@ -340,6 +378,14 @@ public sealed partial class VaultService
                 ? new HistoryRecord("Expiration set", $"Expires on {d.ToString("D", CultureInfo.CurrentCulture)}")
                 : new HistoryRecord("Expiration removed", null));
         }
+        if (!before.Fields.SequenceEqual(after.Fields)) changed.Add("Custom fields");
+        if (before.Attachments.Count != after.Attachments.Count ||
+            before.Attachments.Zip(after.Attachments).Any(p => p.First.Name != p.Second.Name || !p.First.Data.AsSpan().SequenceEqual(p.Second.Data)))
+            changed.Add("Attachments");
+        if (before.EntryType != after.EntryType) changed.Add("Type");
+        if (before.DeletedUtc is null && after.DeletedUtc is not null) events.Add(new HistoryRecord("Moved to recycle bin", null));
+        if (before.DeletedUtc is not null && after.DeletedUtc is null) events.Add(new HistoryRecord("Restored from recycle bin", null));
+
         if (changed.Count > 0)
         {
             events.Add(new HistoryRecord("Updated", "Changed: " + string.Join(", ", changed)));
@@ -356,6 +402,30 @@ public sealed partial class VaultService
                       DateTimeOffset.UtcNow, isNew: false, history);
         OnDataChanged();
         return true;
+    }
+
+    public void TrashEntry(VaultEntry entry)
+    {
+        var data = entry.Data.Clone();
+        data.DeletedUtc = DateTimeOffset.UtcNow;
+        UpdateEntry(entry, data, entry.FolderId);
+    }
+
+    public void RestoreEntry(VaultEntry entry)
+    {
+        var data = entry.Data.Clone();
+        data.DeletedUtc = null;
+        UpdateEntry(entry, data, entry.FolderId);
+    }
+
+    /// <summary>Deletes recycle-bin entries older than the given number of days (0 = keep). Returns how many.</summary>
+    public int PurgeRecycleBin(int olderThanDays)
+    {
+        if (olderThanDays <= 0 || !IsUnlocked) return 0;
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-olderThanDays);
+        var old = GetEntries().Where(e => e.Data.DeletedUtc is DateTimeOffset d && d < cutoff).ToList();
+        foreach (var e in old) DeleteEntry(e.Id);
+        return old.Count;
     }
 
     public void DeleteEntry(string entryId)

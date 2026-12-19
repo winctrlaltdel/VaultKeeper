@@ -21,6 +21,21 @@ public sealed class EntryData
     /// <summary>Optional user-supplied image (PNG/JPG/ICO bytes). Overrides the glyph when set.</summary>
     public byte[]? CustomIcon { get; set; }
 
+    /// <summary>login, card, wifi, license, note or ssh (see EntryTemplates).</summary>
+    public string EntryType { get; set; } = "login";
+
+    /// <summary>Extra fields: security questions, PINs, recovery codes, card numbers...</summary>
+    public List<CustomField> Fields { get; set; } = new();
+
+    /// <summary>Small encrypted files (license keys, recovery PDFs...).</summary>
+    public List<EntryAttachment> Attachments { get; set; } = new();
+
+    /// <summary>Earlier passwords, newest first (kept encrypted with the entry).</summary>
+    public List<PasswordHistoryItem> PasswordHistory { get; set; } = new();
+
+    /// <summary>Set while the entry is in the recycle bin.</summary>
+    public DateTimeOffset? DeletedUtc { get; set; }
+
     public EntryData Clone() => new()
     {
         Title = Title,
@@ -34,5 +49,16 @@ public sealed class EntryData
         IconGlyph = IconGlyph,
         IconColor = IconColor,
         CustomIcon = CustomIcon?.ToArray(),
+        EntryType = EntryType,
+        Fields = Fields.Select(f => f with { }).ToList(),
+        Attachments = Attachments.Select(a => a with { Data = a.Data.ToArray() }).ToList(),
+        PasswordHistory = PasswordHistory.Select(h => h with { }).ToList(),
+        DeletedUtc = DeletedUtc,
     };
 }
+
+public sealed record CustomField(string Name, string Value, bool Protected);
+
+public sealed record EntryAttachment(string Name, byte[] Data, DateTimeOffset AddedUtc);
+
+public sealed record PasswordHistoryItem(string Password, DateTimeOffset ChangedUtc);

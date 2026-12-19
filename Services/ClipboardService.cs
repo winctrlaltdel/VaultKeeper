@@ -5,7 +5,8 @@ namespace VaultKeeper.Services;
 
 public static class ClipboardService
 {
-    public static readonly TimeSpan SecretLifetime = TimeSpan.FromSeconds(30);
+    public static TimeSpan SecretLifetime =>
+        TimeSpan.FromSeconds(Math.Clamp(VaultService.Instance.Settings.ClipboardClearSeconds, 5, 600));
 
     private static string? _lastSecret;
     private static DispatcherQueueTimer? _clearTimer;

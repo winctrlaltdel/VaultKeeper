@@ -20,11 +20,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Release: b1.3 (beta) -->
-    <Version>1.3.0-beta</Version>
-    <AssemblyVersion>1.3.0.0</AssemblyVersion>
-    <FileVersion>1.3.0.0</FileVersion>
-    <InformationalVersion>b1.3</InformationalVersion>
+    <!-- Release: b1.4 (beta) -->
+    <Version>1.4.0-beta</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
+    <InformationalVersion>b1.4</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
     <Company>WinCtrlAltDel</Company>
@@ -39,9 +39,10 @@
     <None Update="FirefoxExtension\**" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\VaultKeeper.ico" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\icon-128.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets\eff_large_wordlist.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- Release output and tooling aren't part of the app. -->
-    <None Remove="publish\**;dist\**;installer\**" />
-    <Compile Remove="publish\**;dist\**" />
+    <None Remove="publish\**;dist\**;installer\**;tests\**" />
+    <Compile Remove="publish\**;dist\**;tests\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -50,6 +51,12 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.*" />
+    <!-- KeePassLib (GPL-2.0-or-later): KeePass .kdbx import/export and Argon2. -->
+    <PackageReference Include="pt.KeePassLibStd" Version="2.50.0.4849" />
+    <!-- KeePassLibStd pulls in SkiaSharp 2.80 (known libwebp vulnerability); use the patched 2.88 line. -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <!-- Lock when Windows locks or the PC sleeps. -->
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.*" />
   </ItemGroup>
 
   <!--
@@ -61,6 +68,7 @@
           Condition="Exists('$(OutDir)$(TargetName).pri')" />
     <!-- The About box's icon is dropped from publish too. -->
     <Copy SourceFiles="Assets\icon-128.png" DestinationFolder="$(PublishDir)Assets" />
+    <Copy SourceFiles="Assets\eff_large_wordlist.txt" DestinationFolder="$(PublishDir)Assets" Condition="Exists('Assets\eff_large_wordlist.txt')" />
   </Target>
 
 </Project>

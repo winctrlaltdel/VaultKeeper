@@ -117,4 +117,69 @@ public static class PasswordGenerator
     }
 
     private static char Pick(string set) => set[RandomNumberGenerator.GetInt32(set.Length)];
+
+    /// <summary>Random password from the chosen character sets (at least one of each chosen set).</summary>
+    public static string Generate(int length, bool lower, bool upper, bool digits, bool symbols, bool avoidAmbiguous)
+    {
+        var sets = new List<string>();
+        string Strip(string set) => avoidAmbiguous ? new string(set.Where(c => "Il1O0o5S2Z|`'\"".IndexOf(c) < 0).ToArray()) : set;
+        if (lower) sets.Add(Strip(avoidAmbiguous ? Lower : "abcdefghijklmnopqrstuvwxyz"));
+        if (upper) sets.Add(Strip(avoidAmbiguous ? Upper : "ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
+        if (digits) sets.Add(Strip(avoidAmbiguous ? Digits : "0123456789"));
+        if (symbols) sets.Add(Strip(Symbols + (avoidAmbiguous ? "" : "()[]{}<>.,:;~")));
+        if (sets.Count == 0) sets.Add(Lower);
+        length = Math.Clamp(length, Math.Max(4, sets.Count), 128);
+
+        var all = string.Concat(sets);
+        var chars = new char[length];
+        for (int i = 0; i < sets.Count; i++) chars[i] = Pick(sets[i]);
+        for (int i = sets.Count; i < length; i++) chars[i] = Pick(all);
+        for (int i = length - 1; i > 0; i--)
+        {
+            int j = RandomNumberGenerator.GetInt32(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+        return new string(chars);
+    }
+
+    /// <summary>Estimated strength in bits for a random password from these sets.</summary>
+    public static double RandomEntropyBits(int length, bool lower, bool upper, bool digits, bool symbols) =>
+        length * Math.Log2(Math.Max(2, (lower ? 26 : 0) + (upper ? 26 : 0) + (digits ? 10 : 0) + (symbols ? 26 : 0)));
+
+    private static string[]? _words;
+
+    /// <summary>EFF large word list (7,776 words, CC BY 3.0 US), loaded from Assets.</summary>
+    public static IReadOnlyList<string> Words => _words ??= LoadWords();
+
+    private static string[] LoadWords()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "eff_large_wordlist.txt");
+        if (!File.Exists(path)) return Array.Empty<string>();
+        return File.ReadAllLines(path)
+            .Select(l => l.Split('\t', ' ').LastOrDefault()?.Trim() ?? "")
+            .Where(w => w.Length > 0)
+            .ToArray();
+    }
+
+    /// <summary>Diceware-style passphrase, e.g. "Cobalt-Tumble-Orbit-Velvet7".</summary>
+    public static string GeneratePassphrase(int wordCount, string separator, bool capitalize, bool addNumber)
+    {
+        var words = Words;
+        if (words.Count == 0) return Generate(24);
+        var picked = new List<string>();
+        for (int i = 0; i < Math.Clamp(wordCount, 3, 12); i++)
+        {
+            var w = words[RandomNumberGenerator.GetInt32(words.Count)];
+            picked.Add(capitalize ? char.ToUpperInvariant(w[0]) + w[1..] : w);
+        }
+        if (addNumber)
+        {
+            int at = RandomNumberGenerator.GetInt32(picked.Count);
+            picked[at] += RandomNumberGenerator.GetInt32(10).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return string.Join(separator, picked);
+    }
+
+    public static double PassphraseEntropyBits(int wordCount, bool addNumber) =>
+        wordCount * Math.Log2(Math.Max(2, Words.Count)) + (addNumber ? Math.Log2(10 * wordCount) : 0);
 }

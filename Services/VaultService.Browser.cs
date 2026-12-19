@@ -32,7 +32,7 @@ public sealed partial class VaultService
     /// <summary>Entries whose URL belongs to the page's site (same host, or a subdomain of it).</summary>
     public List<VaultEntry> FindEntriesForUrl(Uri page) =>
         GetEntries()
-            .Where(e => UrlHelper.MatchesSite(e.Data.Url, page))
+            .Where(e => !e.IsTrashed && UrlHelper.MatchesSite(e.Data.Url, page))
             .OrderBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
