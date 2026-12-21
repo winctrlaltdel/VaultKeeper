@@ -38,4 +38,4 @@ It installs over the beta and keeps your vault. From v1.0 on, Check for updates 
 
 **Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/compare/b1.7...v1.0
 
-[Code signing policy](https://github.com/winctrlaltdel/VaultKeeper/blob/main/CODE_SIGNING_POLICY.md)
+[Code signing policy](https://github.com/winctrlaltdel/VaultKeeper/blob/main/CODE_SIGNING_POLICY.md): free code signing provided by SignPath.io, certificate by SignPath Foundation (applied for; this release is not signed yet).
