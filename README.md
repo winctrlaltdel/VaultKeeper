@@ -27,8 +27,7 @@ Fourth of the betas on the way to v1.0.
 
 #### Downloads
 - `VaultKeeper-Setup-b1.7.exe`: Windows installer. It installs over earlier versions, and your vault data isn't touched.
-- `VaultKeeper-Firefox-1.1.0.xpi`: the signed Firefox add-on from b1.1 (logins only), until 1.3.0 is signed.
-- `VaultKeeper-Firefox-1.3.0.zip`: Firefox add-on with 2FA fill and passkeys, for signing on addons.mozilla.org.
+- `VaultKeeper-Firefox-1.3.0.xpi`: the Firefox add-on, signed by Mozilla, with logins, 2FA fill and passkeys. Open it in Firefox to install it.
 - `VaultKeeper-ChromeEdge-1.3.0.zip`: Chrome and Edge add-on for Load unpacked (also installed next to VaultKeeper.exe).
 
 **Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/compare/b1.6...b1.7
