@@ -5,7 +5,7 @@
 # To build from your own checkout instead, run packaging/linux/install.sh in the repository.
 
 pkgname=vaultkeeper
-_tag=v1.1-beta1
+_tag=v1.1
 pkgver=${_tag#v}; pkgver=${pkgver//-/}
 pkgrel=1
 pkgdesc="Password manager with an encrypted vault, 2FA codes, passkeys, cloud sync and browser auto-login"
@@ -41,8 +41,6 @@ package() {
   cd "VaultKeeper-${_tag#v}"
   install -d "$pkgdir/usr/lib/$pkgname" "$pkgdir/usr/bin"
   cp -a "$srcdir/out/." "$pkgdir/usr/lib/$pkgname/"
-  # The browser add-ons, for loading by hand (Firefox: about:debugging; Chromium: Load unpacked).
-  cp -a FirefoxExtension ChromeExtension "$pkgdir/usr/lib/$pkgname/"
   ln -s "/usr/lib/$pkgname/vaultkeeper" "$pkgdir/usr/bin/vaultkeeper"
 
   install -Dm644 packaging/linux/vaultkeeper.desktop "$pkgdir/usr/share/applications/vaultkeeper.desktop"

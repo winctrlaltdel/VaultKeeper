@@ -2,16 +2,21 @@
 
 A local password manager for Windows 11 and Linux, built with C# and SQLite: WinUI 3 on Windows, Avalonia on Linux.
 
-**Current version: v1.0** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Linux](docs/LINUX.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
+**Current version: v1.1** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Linux](docs/LINUX.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
 
 ## Patch notes
 
-### Coming next: Linux (v1.1-beta1)
+### v1.1 — VaultKeeper for Linux (December 21, 2026)
 
 VaultKeeper now runs on Arch Linux and other Linux desktops. The vault engine moved into a shared library
 (`Core/`), and a new Linux app (`Linux/`, built with Avalonia) uses it, so vaults, cloud sync and shared folders work
-across Windows and Linux. See [docs/LINUX.md](docs/LINUX.md) for installing (an Arch PKGBUILD and a per-user install
-script) and for what differs from Windows. The Windows app is unchanged.
+across Windows and Linux. Download `VaultKeeper-v1.1-linux-x64.tar.gz` from the release and run `bash install.sh`,
+or use the Arch PKGBUILD. See [docs/LINUX.md](docs/LINUX.md) for details and for what differs from Windows.
+
+Fixes: left-clicking a folder in the sidebar now shows its entries again, and a "Pipe is broken" error log after
+using the browser add-on is gone.
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/compare/v1.0...v1.1
 
 ### v1.0 — First full release (December 21, 2026)
 

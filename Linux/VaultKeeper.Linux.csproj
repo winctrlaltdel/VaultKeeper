@@ -13,7 +13,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <Version>1.1.0</Version>
-    <InformationalVersion>v1.1-beta1</InformationalVersion>
+    <InformationalVersion>v1.1</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
     <Company>WinCtrlAltDel</Company>
@@ -44,5 +44,16 @@
     <None Include="..\Assets\icon-128.png" Link="Assets\icon-128.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Assets\icon-512.png" Link="Assets\icon-512.png" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="..\Assets\icon-128.png" Link="Assets\icon-128.png" />
+    <!-- The browser add-ons, for loading by hand. The Chrome one shares its scripts with the Firefox one. -->
+    <None Include="..\FirefoxExtension\**" LinkBase="FirefoxExtension" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\ChromeExtension\manifest.json;..\ChromeExtension\icon-128.png" LinkBase="ChromeExtension" CopyToOutputDirectory="PreserveNewest" />
+    <SharedExtensionFile Include="..\FirefoxExtension\*.js;..\FirefoxExtension\popup.html;..\FirefoxExtension\icon.svg" />
   </ItemGroup>
+
+  <Target Name="CopyChromeExtensionScripts" AfterTargets="Build">
+    <Copy SourceFiles="@(SharedExtensionFile)" DestinationFolder="$(OutDir)ChromeExtension" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishChromeExtensionScripts" AfterTargets="Publish">
+    <Copy SourceFiles="@(SharedExtensionFile)" DestinationFolder="$(PublishDir)ChromeExtension" />
+  </Target>
 </Project>

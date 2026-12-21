@@ -1,4 +1,5 @@
-# Builds a VaultKeeper release into .\dist: the Windows installer and the Firefox, Chrome and Edge add-on packages.
+# Builds a VaultKeeper release into .\dist: the Windows installer, the Linux download and the Firefox, Chrome and Edge
+# add-on packages.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $log = Join-Path $PSScriptRoot "release-log.txt"
@@ -67,6 +68,28 @@ try {
     [IO.File]::WriteAllText((Join-Path $stage "manifest.json"), ($m | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
     Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $szip
     Remove-Item $stage -Recurse -Force
+
+    Log "=== Linux build (self-contained, linux-x64) ==="
+    $label = (Select-String -Path VaultKeeper.csproj -Pattern '<InformationalVersion>(.+)</InformationalVersion>').Matches[0].Groups[1].Value
+    $name = "VaultKeeper-$label-linux-x64"
+    if (Test-Path publish\linux-x64) { Remove-Item publish\linux-x64 -Recurse -Force }
+    & $dotnet publish Linux\VaultKeeper.Linux.csproj -c Release -r linux-x64 --self-contained true -p:DebugType=none -o publish\linux-x64 -nologo 2>&1 | ForEach-Object { Log "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish for Linux failed ($LASTEXITCODE)" }
+    if (-not (Test-Path publish\linux-x64\vaultkeeper)) { throw "publish\linux-x64\vaultkeeper is missing." }
+    if (-not (Test-Path publish\linux-x64\ChromeExtension\background.js)) { throw "publish\linux-x64\ChromeExtension is incomplete." }
+    $lstage = Join-Path $env:TEMP $name
+    if (Test-Path $lstage) { Remove-Item $lstage -Recurse -Force }
+    New-Item $lstage -ItemType Directory | Out-Null
+    Copy-Item publish\linux-x64 (Join-Path $lstage "app") -Recurse
+    # install.sh must keep Unix line endings to run.
+    $script = (Get-Content packaging\linux\install.sh -Raw) -replace "`r`n", "`n"
+    [IO.File]::WriteAllText((Join-Path $lstage "install.sh"), $script, (New-Object System.Text.UTF8Encoding $false))
+    Copy-Item packaging\linux\vaultkeeper.desktop, Assets\icon-128.png, Assets\icon-512.png, docs\LINUX.md, LICENSE $lstage
+    $tgz = "dist\$name.tar.gz"
+    if (Test-Path $tgz) { Remove-Item $tgz }
+    & "$env:SystemRoot\System32\tar.exe" -czf $tgz -C $env:TEMP $name 2>&1 | ForEach-Object { Log "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE)" }
+    Remove-Item $lstage -Recurse -Force
 
     Log "=== RELEASE OK ==="
     Get-ChildItem dist | ForEach-Object { Log ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }

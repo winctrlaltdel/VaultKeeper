@@ -7,6 +7,20 @@ the other way round.
 
 ## Install
 
+### Release download (any distribution, per user, no root)
+
+Download `VaultKeeper-v1.1-linux-x64.tar.gz` from the
+[releases page](https://github.com/winctrlaltdel/VaultKeeper/releases/latest), then:
+
+```sh
+tar xzf VaultKeeper-v1.1-linux-x64.tar.gz
+cd VaultKeeper-v1.1-linux-x64
+bash install.sh                # installs to ~/.local/lib/vaultkeeper, adds a menu entry and ~/.local/bin/vaultkeeper
+bash install.sh --uninstall    # removes the app, keeps your vault
+```
+
+It includes everything it needs, the .NET runtime too.
+
 ### Arch Linux (PKGBUILD)
 
 ```sh
@@ -20,7 +34,7 @@ The package builds from the tagged release named in the PKGBUILD, installs to `/
 
 Recommended extras: `libsecret` (so the device key goes into GNOME Keyring or KWallet) and `xdg-utils`.
 
-### Any distribution, from a checkout (per user, no root)
+### From a checkout (per user, no root)
 
 ```sh
 sudo pacman -S dotnet-sdk-10.0        # or your distribution's .NET 10 SDK
