@@ -2,7 +2,7 @@
 
 A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
 
-**Current version: v1.0** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md)
+**Current version: v1.0** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
 
 ## Patch notes
 

@@ -37,3 +37,5 @@ It installs over the beta and keeps your vault. From v1.0 on, Check for updates 
 - `VaultKeeper-ChromeEdge-1.3.0.zip`: the Chrome and Edge add-on for Load unpacked (or install it from the Chrome Web Store).
 
 **Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/compare/b1.7...v1.0
+
+[Code signing policy](https://github.com/winctrlaltdel/VaultKeeper/blob/main/CODE_SIGNING_POLICY.md)
