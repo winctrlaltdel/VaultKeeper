@@ -71,7 +71,7 @@
   -->
   <!-- The Chrome / Edge extension shares its scripts with the Firefox add-on. -->
   <ItemGroup>
-    <SharedExtensionFile Include="FirefoxExtension\*.js;FirefoxExtension\popup.html;FirefoxExtension\icon.svg" />
+    <SharedExtensionFile Include="FirefoxExtension\*.js;FirefoxExtension\popup.html;FirefoxExtension\icon.svg;ChromeExtension\icon-128.png" />
   </ItemGroup>
   <Target Name="CopySharedExtensionFiles" AfterTargets="Build">
     <Copy SourceFiles="@(SharedExtensionFile)" DestinationFolder="$(OutDir)ChromeExtension" SkipUnchangedFiles="true" />
