@@ -441,6 +441,25 @@ Test("Shared folder merge", () =>
     Check(r.FileChanged && r.Items.Count == 1, "old tombstones are pruned");
 });
 
+Test("Version order: betas before v1.0", () =>
+{
+    ParsedVersion V(string t) => AppInfo.Parse(t)!;
+    Check(V("v1.0").CompareTo(V("b1.7")) > 0, "v1.0 is newer than b1.7");
+    Check(V("b1.7").CompareTo(V("b1.6")) > 0, "b1.7 is newer than b1.6");
+    Check(V("v1.0.1").CompareTo(V("v1.0")) > 0, "v1.0.1 is newer than v1.0");
+    Check(V("1.1.0-beta").CompareTo(V("v1.0")) > 0 && V("1.1.0-beta").CompareTo(V("v1.1")) < 0, "1.1 beta sits between 1.0 and 1.1");
+    Check(AppInfo.Parse("nightly") is null, "not a version");
+});
+
+Test("Error logs leave out the Windows user name", () =>
+{
+    var user = Environment.UserName;
+    var scrubbed = CrashLog.Scrub($"Could not find C:\\Users\\{user}\\AppData\\x.db");
+    Check(!scrubbed.Contains("\\" + user + "\\", StringComparison.OrdinalIgnoreCase) && scrubbed.Contains("<user>"), "user name replaced: " + scrubbed);
+    var text = CrashLog.Describe(new InvalidOperationException("outer", new IOException("inner")));
+    Check(text.Contains("outer") && text.Contains("caused by") && text.Contains("inner"), "inner exceptions included");
+});
+
 try { Directory.Delete(dir, true); } catch { }
 Console.WriteLine($"\n{passed} checks passed, {failures} failed.");
 return failures;

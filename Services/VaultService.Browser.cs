@@ -62,10 +62,10 @@ public sealed partial class VaultService
             Username = username.Trim(),
             Password = password,
             Url = page.GetLeftPart(UriPartial.Authority),
-            Tags = new List<string> { "firefox" },
+            Tags = new List<string> { "browser" },
             IconGlyph = "\uE774", // website
         };
-        return CreateEntry(data, null, "Saved from Firefox");
+        return CreateEntry(data, null, "Saved from your browser");
     }
 
     /// <summary>Replaces the password of an existing entry with one captured in the browser.</summary>

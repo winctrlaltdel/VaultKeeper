@@ -2,9 +2,49 @@
 
 A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
 
-**Current version: b1.7** (beta)
+**Current version: v1.0** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md)
 
 ## Patch notes
+
+### v1.0 — First full release (December 21, 2026)
+
+VaultKeeper 1.0 is the first release that isn't a beta. It brings together everything from the b1.x betas: an
+encrypted vault on your PC, folders, templates, custom fields and attachments, Windows Hello and badge + fingerprint
+unlock, key file or YubiKey, a recovery key, cloud sync, shared folders, backups, import and export, password health
+with a breach check, 2FA codes, auto-type, SSH agent support, and auto-login, 2FA fill and passkeys in Firefox,
+Chrome and Edge.
+
+#### New since b1.7
+- **Chrome Web Store.** The Chrome and Edge add-on can be installed from the Chrome Web Store (Edge can use it too).
+  ⋯ → **Chrome and Edge auto-login…** has the link. The unpacked copy still works.
+- **Firefox add-on 1.3.0 is signed by Mozilla**, so 2FA fill and passkeys work in regular Firefox.
+- **Error reports.** If something goes wrong, VaultKeeper keeps running where it can, saves a log and offers to open
+  a problem report. If it closed unexpectedly, it tells you on the next start. Logs never contain vault contents.
+  Help → **Open error logs folder** shows them.
+- **User guide**: Help → **User guide** opens [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
+
+#### Security
+- A security review of the whole app. The printable recovery sheet is now deleted from the Temp folder a few
+  minutes after it opens (and on the next start, if VaultKeeper closed first).
+- [SECURITY.md](SECURITY.md) explains how your data is protected, what VaultKeeper can't protect against, and how to
+  report a problem privately. [PRIVACY.md](PRIVACY.md) lists what ever leaves your PC.
+- Ready for code signing: a GitHub Actions build that signs with SignPath once the project is accepted
+  (see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)). This release is still unsigned.
+
+#### Fixes
+- Logins saved from Chrome or Edge were labelled "Saved from Firefox".
+- The browser pairing prompt only mentioned Firefox.
+
+#### Updating from a beta
+Check for updates in the b1.x betas doesn't recognise "v1.0" as newer, so install it once with the installer below.
+It installs over the beta and keeps your vault. From v1.0 on, Check for updates works as before.
+
+#### Downloads
+- `VaultKeeper-Setup-v1.0.exe`: Windows installer. It installs over earlier versions, and your vault data isn't touched.
+- `VaultKeeper-Firefox-1.3.0.xpi`: the Firefox add-on, signed by Mozilla.
+- `VaultKeeper-ChromeEdge-1.3.0.zip`: the Chrome and Edge add-on for Load unpacked (or install it from the Chrome Web Store).
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/compare/b1.7...v1.0
 
 ### b1.7 — Sharing (December 21, 2026)
 
@@ -243,6 +283,15 @@ The first public beta of VaultKeeper. Everything is stored and encrypted locally
 - **Search**: matches name, username, URL, tags and visible custom fields. `#tag` searches tags only. Separate words with spaces to narrow the search.
 - **Expiration**: entries expiring within 14 days get a badge and a warning in the detail view.
 - **Password generator**: random passwords or EFF word-list passphrases, with a strength estimate.
+- **Unlock options**: PIN or password, Windows Hello (badge + fingerprint), an extra key file or YubiKey, and a printable emergency recovery key.
+- **Cloud sync** between your PCs through Google Drive, OneDrive, Dropbox, iCloud Drive or Box, end-to-end encrypted.
+- **Shared folders** with other people through an encrypted share file, and **Send securely** for one-off sharing.
+- **Password health**: weak, reused, old and expired passwords, plus a Have I Been Pwned breach check.
+- **2FA codes (TOTP)** with a live code and countdown.
+- **Browser add-ons** for Firefox, Chrome and Edge: auto-login after Windows Hello, 2FA code fill, save prompts and passkeys.
+- **Auto-type** into any app with a global hotkey, with KeePass-style sequences.
+- **SSH agent**: add keys from your vault to the Windows OpenSSH agent.
+- **Error logs** without vault contents, and a problem-report prompt.
 - **Safety extras**: auto-lock (default 5 minutes, and when Windows locks or sleeps); copied passwords stay out of Windows clipboard history and clear after 30 seconds (adjustable); lock-screen throttling after 5 wrong attempts.
 
 Shortcuts: **Ctrl+N** new entry · **Ctrl+F** search · **Ctrl+E** edit · **Ctrl+S** save · **Esc** cancel · **Ctrl+L** lock.

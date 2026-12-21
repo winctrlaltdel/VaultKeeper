@@ -27,8 +27,10 @@ public static class HelpDialogs
         panel.Children.Add(header);
 
         panel.Children.Add(Paragraph("A local password manager for Windows: an encrypted vault on your PC, with optional cloud sync, " +
-                                     "badge + fingerprint unlock and Firefox auto-login."));
-        panel.Children.Add(Paragraph("Written in C# with WinUI 3 (Windows App SDK)."));
+                                     "shared folders, badge + fingerprint unlock, auto-type, and auto-login, 2FA codes and passkeys " +
+                                     "in Firefox, Chrome and Edge."));
+        panel.Children.Add(Paragraph("Free and open source under the GNU GPL v3. Written in C# with WinUI 3 (Windows App SDK); " +
+                                     "KeePass import and export use KeePassLib."));
 
         var details = new TextBlock
         {
@@ -175,6 +177,75 @@ public static class HelpDialogs
             // Lock the vault and close; the installer reopens the new version.
             App.MainWindow!.Close();
         }
+    }
+
+    // ================================================================ errors
+
+    /// <summary>Shown when something failed while the app is open. The app keeps running.</summary>
+    public static async Task ShowErrorAsync(Window window, string? logPath)
+    {
+        if (window.Content?.XamlRoot is not XamlRoot root) return;
+        var panel = new StackPanel { Spacing = 12, MaxWidth = 480 };
+        panel.Children.Add(Paragraph("Something went wrong, but your vault is safe: changes you already saved are kept. " +
+                                     "If what you were doing didn't finish, try it again."));
+        panel.Children.Add(Paragraph(logPath is null
+            ? "VaultKeeper couldn't write a log of the problem."
+            : "The details were saved to a log file. It contains the error and where it happened in VaultKeeper's code, " +
+              "not your passwords or entries. Attaching it to a problem report helps get it fixed."));
+        var dialog = new ContentDialog
+        {
+            Title = "Something went wrong",
+            Content = panel,
+            PrimaryButtonText = logPath is null ? "" : "Show log file",
+            SecondaryButtonText = "Report a problem",
+            CloseButtonText = "Continue",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = root,
+        };
+        var result = await dialog.ShowAsync();
+        await HandleReportChoiceAsync(result, logPath);
+    }
+
+    /// <summary>After starting: tells the user once if VaultKeeper closed because of a crash last time.</summary>
+    public static async Task ShowPreviousCrashAsync(XamlRoot root)
+    {
+        var crashes = CrashLog.UnseenCrashes();
+        if (crashes.Count == 0) return;
+        var newest = crashes[^1];
+        CrashLog.MarkSeen(newest);
+        var dialog = new ContentDialog
+        {
+            Title = "VaultKeeper closed unexpectedly",
+            Content = Paragraph("Last time, VaultKeeper closed because of an error. Your vault is safe. A log of the error " +
+                                "(no passwords or entries in it) was saved; attaching it to a problem report helps get it fixed."),
+            PrimaryButtonText = "Show log file",
+            SecondaryButtonText = "Report a problem",
+            CloseButtonText = "Not now",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = root,
+        };
+        await HandleReportChoiceAsync(await dialog.ShowAsync(), newest);
+    }
+
+    private static async Task HandleReportChoiceAsync(ContentDialogResult result, string? logPath)
+    {
+        if (result == ContentDialogResult.Primary && logPath is not null) ShowInExplorer(logPath);
+        else if (result == ContentDialogResult.Secondary)
+        {
+            if (logPath is not null) ShowInExplorer(logPath);
+            var title = Uri.EscapeDataString($"Error in VaultKeeper {AppInfo.Label}");
+            await Windows.System.Launcher.LaunchUriAsync(new Uri($"{AppInfo.IssuesUrl}/new?title={title}"));
+        }
+    }
+
+    public static void ShowInExplorer(string path)
+    {
+        try
+        {
+            var args = File.Exists(path) ? $"/select,\"{path}\"" : $"\"{path}\"";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+        }
+        catch { }
     }
 
     private static Style Res(string key) => (Style)Application.Current.Resources[key];

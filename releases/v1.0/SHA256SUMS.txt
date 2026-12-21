@@ -1,0 +1,3 @@
+ebffc7d852306c91149153b1015e5b609df7eb53ba92aa2605cdae66284af635  VaultKeeper-Setup-v1.0.exe
+70bee5d703380c6789bdc4c2fd0e62facbeac69721eae9d2af42fb395bb16861  VaultKeeper-Firefox-1.3.0.xpi
+6b8180e3c8fc02076085665c5dbbc696f650a0459ca80f0ba45070e47f1a05f4  VaultKeeper-ChromeEdge-1.3.0.zip

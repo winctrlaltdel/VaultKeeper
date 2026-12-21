@@ -302,10 +302,12 @@ public static class SecurityDialogs
             """;
         File.WriteAllText(path, html);
         lock (TempSheets) TempSheets.Add(path);
+        // The browser has the page loaded long before this; don't leave the key lying in the temp folder.
+        _ = Task.Delay(TimeSpan.FromMinutes(3)).ContinueWith(_ => { try { File.Delete(path); } catch { } }, TaskScheduler.Default);
         return path;
     }
 
-    /// <summary>Deletes printable sheets written this session (called on exit).</summary>
+    /// <summary>Deletes printable recovery sheets (called on start and exit; also catches ones left by a crash).</summary>
     public static void CleanUpTempFiles()
     {
         lock (TempSheets)
@@ -313,6 +315,11 @@ public static class SecurityDialogs
             foreach (var p in TempSheets) { try { File.Delete(p); } catch { } }
             TempSheets.Clear();
         }
+        try
+        {
+            foreach (var p in Directory.GetFiles(Path.GetTempPath(), "VaultKeeper-recovery-*.html")) { try { File.Delete(p); } catch { } }
+        }
+        catch { }
     }
 
     // ================================================================ second factor

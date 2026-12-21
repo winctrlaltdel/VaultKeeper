@@ -19,8 +19,12 @@ public static class Program
     {
         if (NativeMessagingHost.IsNativeMessagingLaunch(args))
         {
-            return NativeMessagingHost.Run();
+            CrashLog.Install("browser relay");
+            try { return NativeMessagingHost.Run(); }
+            catch (Exception ex) { CrashLog.Write(ex, "browser relay", fatal: true); return 1; }
         }
+
+        CrashLog.Install("app");
 
         XamlCheckProcessRequirements();
         WinRT.ComWrappersSupport.InitializeComWrappers();

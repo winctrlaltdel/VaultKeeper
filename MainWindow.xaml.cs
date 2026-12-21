@@ -43,6 +43,7 @@ public sealed partial class MainWindow : Window
         FirefoxRegistration.RefreshIfRegistered();
         ChromiumRegistration.RefreshIfRegistered();
         StartAutoType();
+        Views.SecurityDialogs.CleanUpTempFiles(); // leftovers from a crash
 
         Title = $"VaultKeeper {AppVersion}";
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 840));

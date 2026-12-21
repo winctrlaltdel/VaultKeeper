@@ -20,15 +20,16 @@ public static class AppInfo
     public static Version FileVersion { get; } = typeof(AppInfo).Assembly.GetName().Version ?? new Version(0, 0);
 
     /// <summary>
-    /// Parses "b1.2", "v1.3.0", "1.3" or "1.3.0-beta". Returns null if it isn't a version.
+    /// Parses "b1.2", "v1.3.0", "1.3" or "1.3.0-beta". Returns null if it isn't a version. The "b1.x" betas
+    /// sort before v1.0 (as 0.1.x).
     /// </summary>
     public static ParsedVersion? Parse(string? tag)
     {
         if (string.IsNullOrWhiteSpace(tag)) return null;
         var text = tag.Trim();
         if (text.StartsWith('v') || text.StartsWith('V')) text = text[1..];
-        bool beta = false;
-        if (text.StartsWith('b') || text.StartsWith('B')) { beta = true; text = text[1..]; }
+        bool beta = false, betaSeries = false;
+        if (text.StartsWith('b') || text.StartsWith('B')) { beta = true; betaSeries = true; text = text[1..]; }
         int dash = text.IndexOf('-');
         if (dash >= 0)
         {
@@ -41,7 +42,10 @@ public static class AppInfo
         {
             if (!int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i])) return null;
         }
-        return numbers.Length == 0 ? null : new ParsedVersion(numbers, beta);
+        if (numbers.Length == 0) return null;
+        // The "b1.x" betas came before v1.0, so they sort as 0.1.x.
+        if (betaSeries) numbers = new[] { 0 }.Concat(numbers).ToArray();
+        return new ParsedVersion(numbers, beta);
     }
 }
 

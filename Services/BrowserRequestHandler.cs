@@ -7,7 +7,7 @@ using static VaultKeeper.Services.BrowserBridge;
 namespace VaultKeeper.Services;
 
 /// <summary>
-/// Answers the Firefox add-on (runs on the UI thread). Requests:
+/// Answers the browser add-ons (runs on the UI thread). Requests:
 ///   status | pair | find {url} | get {url, entryId} | totp {url, entryId} | check / save / update {url, username, password}
 /// Every request except status/pair needs a paired add-on and an unlocked vault, and "get" (which returns
 /// the password) needs a Windows Hello fingerprint check each time.
@@ -41,7 +41,7 @@ public sealed class BrowserRequestHandler
         }
 
         if (!_vault.IsBrowserClientPaired(clientKey))
-            return Fail("not_paired", "This Firefox add-on isn't connected yet. Click the VaultKeeper button in Firefox's toolbar and choose Connect.");
+            return Fail("not_paired", "This browser add-on isn't connected yet. Click the VaultKeeper button in the browser's toolbar and choose Connect.");
         if (!_vault.IsUnlocked)
             return Fail("locked", "VaultKeeper is locked. Unlock it to sign in automatically.");
 
@@ -138,7 +138,7 @@ public sealed class BrowserRequestHandler
                 var (status, _) = _vault.CheckLogin(page, username, password);
                 if (status == VaultService.SavedLoginStatus.Saved) return Ok(new JsonObject { ["message"] = "This login is already saved." });
                 var created = _vault.SaveBrowserLogin(page, username, password);
-                _window.NotifyExternalChange($"Saved a new login for {created.Title} from Firefox.");
+                _window.NotifyExternalChange($"Saved a new login for {created.Title} from your browser.");
                 return Ok(new JsonObject { ["message"] = $"Saved to VaultKeeper as \"{created.Title}\"." });
             }
             case "update":
@@ -153,7 +153,7 @@ public sealed class BrowserRequestHandler
                     return Fail("verify_failed", "The fingerprint check was cancelled, so nothing was changed.");
                 if (!_vault.IsUnlocked) return Fail("locked", "VaultKeeper locked while waiting.");
                 _vault.UpdateBrowserLogin(entry, username, password);
-                _window.NotifyExternalChange($"Updated the password for {entry.Title} from Firefox.");
+                _window.NotifyExternalChange($"Updated the password for {entry.Title} from your browser.");
                 return Ok(new JsonObject { ["message"] = $"Updated the password for \"{entry.Title}\"." });
             }
             case "passkey-create":
@@ -318,13 +318,13 @@ public sealed class BrowserRequestHandler
             _window.Activate();
             var dialog = new ContentDialog
             {
-                Title = "Connect Firefox to VaultKeeper?",
+                Title = "Connect a browser to VaultKeeper?",
                 Content = new TextBlock
                 {
                     TextWrapping = TextWrapping.Wrap,
-                    Text = "The VaultKeeper add-on in Firefox wants to fill in your saved logins.\n\n" +
-                           $"Check that Firefox shows the same code:   {VaultService.PairingCode(clientKey!)}\n\n" +
-                           "Every auto-login still asks for your fingerprint. Only connect if you just clicked Connect in Firefox.",
+                    Text = "The VaultKeeper add-on in your browser (Firefox, Chrome or Edge) wants to fill in your saved logins.\n\n" +
+                           $"Check that the browser shows the same code:   {VaultService.PairingCode(clientKey!)}\n\n" +
+                           "Every auto-login still asks for your fingerprint. Only connect if you just clicked Connect in the browser.",
                 },
                 PrimaryButtonText = "Connect",
                 CloseButtonText = "Don't connect",

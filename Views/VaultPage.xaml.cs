@@ -147,6 +147,15 @@ public sealed partial class VaultPage : Page
     private async void GitHub_Click(object sender, RoutedEventArgs e) =>
         await Windows.System.Launcher.LaunchUriAsync(new Uri(AppInfo.RepoUrl));
 
+    private async void UserGuide_Click(object sender, RoutedEventArgs e) =>
+        await Windows.System.Launcher.LaunchUriAsync(new Uri(AppInfo.RepoUrl + "/blob/main/docs/USER_GUIDE.md"));
+
+    private void ErrorLogs_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(CrashLog.Folder);
+        HelpDialogs.ShowInExplorer(CrashLog.Folder);
+    }
+
     private async void ReportProblem_Click(object sender, RoutedEventArgs e) =>
         await Windows.System.Launcher.LaunchUriAsync(new Uri(AppInfo.IssuesUrl));
 

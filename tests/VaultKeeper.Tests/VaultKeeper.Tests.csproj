@@ -25,6 +25,8 @@
     <Compile Include="..\..\Services\SshAgent.cs" Link="Linked\SshAgent.cs" />
     <Compile Include="..\..\Services\CryptoService.cs" Link="Linked\CryptoService.cs" />
     <Compile Include="..\..\Services\Sharing.cs" Link="Linked\Sharing.cs" />
+    <Compile Include="..\..\Helpers\AppInfo.cs" Link="Linked\AppInfo.cs" />
+    <Compile Include="..\..\Services\CrashLog.cs" Link="Linked\CrashLog.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />
