@@ -401,9 +401,12 @@ public sealed partial class VaultPage : Page
 
     private void EntriesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_suppressSelection || EntriesList.SelectedItem is not VaultEntry entry) return;
+        if (_suppressSelection) return;
+        var picked = SelectedEntries();
+        if (picked.Count == 0) return;
         _isEditing = false; // picking another entry abandons an unsaved edit
-        ShowEntry(entry);
+        if (picked.Count == 1) ShowEntry(picked[0]);
+        else ShowMultiDetail(picked);
     }
 
     private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -427,6 +430,7 @@ public sealed partial class VaultPage : Page
         StopTotpTimer();
         _selected = null;
         EmptyDetail.Visibility = Visibility.Visible;
+        MultiPanel.Visibility = Visibility.Collapsed;
         ViewPanel.Visibility = Visibility.Collapsed;
         EditPanel.Visibility = Visibility.Collapsed;
     }
@@ -440,6 +444,7 @@ public sealed partial class VaultPage : Page
         var d = entry.Data;
 
         EmptyDetail.Visibility = Visibility.Collapsed;
+        MultiPanel.Visibility = Visibility.Collapsed;
         EditPanel.Visibility = Visibility.Collapsed;
         ViewPanel.Visibility = Visibility.Visible;
 
@@ -748,6 +753,7 @@ public sealed partial class VaultPage : Page
 
         EmptyDetail.Visibility = Visibility.Collapsed;
         ViewPanel.Visibility = Visibility.Collapsed;
+        MultiPanel.Visibility = Visibility.Collapsed;
         EditPanel.Visibility = Visibility.Visible;
         DetailScroller.ChangeView(null, 0, null, true);
         TitleBox.Focus(FocusState.Programmatic);
@@ -1158,9 +1164,19 @@ public sealed partial class VaultPage : Page
         var menu = new MenuFlyout();
         menu.Items.Add(MenuItem("New entry", "\uE710", () => BeginEdit(null)));
 
+        if (ItemFromSource<VaultEntry>(args.OriginalSource) is VaultEntry clicked && SelectedEntries() is { Count: > 1 } several
+            && several.Any(e => e.Id == clicked.Id))
+        {
+            // Right-click inside a multiple selection: act on all of them.
+            menu.Items.Add(new MenuFlyoutSeparator());
+            foreach (var item in BulkMenuItems(several)) menu.Items.Add(item);
+            ShowContextMenu(menu, sender, args);
+            return;
+        }
+
         if (ItemFromSource<VaultEntry>(args.OriginalSource) is VaultEntry entry)
         {
-            if (!ReferenceEquals(EntriesList.SelectedItem, entry))
+            if (EntriesList.SelectedItems.Count != 1 || !ReferenceEquals(EntriesList.SelectedItem, entry))
             {
                 EntriesList.SelectedItem = entry; // shows it in the detail pane
             }
@@ -1214,30 +1230,32 @@ public sealed partial class VaultPage : Page
     // Drag an entry onto a folder (or "No folder") to move it
     // =====================================================================
 
-    private VaultEntry? _draggedEntry;
+    private List<VaultEntry>? _draggedEntries;
 
     private void EntriesList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
     {
-        _draggedEntry = e.Items.OfType<VaultEntry>().FirstOrDefault();
-        if (_draggedEntry is null)
+        // Dragging a selected entry takes all selected entries along.
+        var dragged = e.Items.OfType<VaultEntry>().ToList();
+        if (dragged.Count == 0)
         {
             e.Cancel = true;
             return;
         }
+        _draggedEntries = dragged;
         _draggedFolder = null;
-        e.Data.SetText(_draggedEntry.Title); // never the password
+        e.Data.SetText(dragged.Count == 1 ? dragged[0].Title : $"{dragged.Count} entries"); // never a password
         e.Data.RequestedOperation = DataPackageOperation.Move;
     }
 
-    private void EntriesList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggedEntry = null;
+    private void EntriesList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggedEntries = null;
 
     private bool CanDropOn(FolderNavItem? nav) =>
         _draggedFolder is not null ? CanDropFolderOn(nav) :
-        _draggedEntry is not null && nav is not null && nav.Kind switch
+        _draggedEntries is { Count: > 0 } entries && nav is not null && nav.Kind switch
         {
-            NavKind.Folder => _draggedEntry.FolderId != nav.FolderId,
-            NavKind.Unfiled => !IsUnfiled(_draggedEntry) && !_draggedEntry.IsTrashed,
-            NavKind.Trash => !_draggedEntry.IsTrashed,
+            NavKind.Folder => entries.Any(e => e.FolderId != nav.FolderId),
+            NavKind.Unfiled => entries.Any(e => !IsUnfiled(e) && !e.IsTrashed),
+            NavKind.Trash => entries.Any(e => !e.IsTrashed),
             _ => false, // "All items" and "Expiring / expired" aren't places
         };
 
@@ -1278,13 +1296,19 @@ public sealed partial class VaultPage : Page
             DispatcherQueue.TryEnqueue(() => MoveFolder(dragged, parent));
             return;
         }
-        var entry = _draggedEntry;
-        if (entry is null || nav is null || !CanDropOn(nav)) return;
-        _draggedEntry = null;
+        var entries = _draggedEntries;
+        if (entries is null || nav is null || !CanDropOn(nav)) return;
+        _draggedEntries = null;
         var folderId = nav.Kind == NavKind.Folder ? nav.FolderId : null;
         // Let the drag finish before the lists are rebuilt.
-        if (nav.Kind == NavKind.Trash) DispatcherQueue.TryEnqueue(() => _ = DeleteEntryAsync(entry));
-        else DispatcherQueue.TryEnqueue(() => MoveEntry(entry, folderId));
+        if (entries.Count == 1)
+        {
+            var entry = entries[0];
+            if (nav.Kind == NavKind.Trash) DispatcherQueue.TryEnqueue(() => _ = DeleteEntryAsync(entry));
+            else DispatcherQueue.TryEnqueue(() => MoveEntry(entry, folderId));
+        }
+        else if (nav.Kind == NavKind.Trash) DispatcherQueue.TryEnqueue(() => TrashEntries(entries));
+        else DispatcherQueue.TryEnqueue(() => MoveEntries(entries, folderId));
     }
 
     private static void SetDropHighlight(object target, bool on)

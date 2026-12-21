@@ -235,6 +235,15 @@ public sealed partial class VaultView
     private void EntriesList_ContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if ((e.Source as Control)?.DataContext is not VaultEntry entry) return;
+        if (SelectedEntries() is { Count: > 1 } several && several.Any(x => x.Id == entry.Id))
+        {
+            // Right-click inside a multiple selection: act on all of them.
+            var bulk = new ContextMenu();
+            foreach (var item in BulkMenuItems(several)) bulk.Items.Add(item);
+            bulk.Open(sender as Control);
+            e.Handled = true;
+            return;
+        }
         _entriesList.SelectedItem = entry;
         var menu = new ContextMenu();
         if (entry.IsTrashed)

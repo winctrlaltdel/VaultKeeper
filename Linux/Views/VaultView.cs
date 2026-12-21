@@ -146,6 +146,7 @@ public sealed partial class VaultView : UserControl
         _entriesList.ContextRequested += EntriesList_ContextRequested;
         _entriesList.Background = Brushes.Transparent;
         _entriesList.DoubleTapped += (_, _) => { if (_selected is { IsTrashed: false } e) _ = CopyPasswordAsync(e); };
+        SetUpMultiSelect();
         var listTop = Ui.Stack(2, _listHeader, _listCount);
         listTop.Margin = new Thickness(14, 10, 14, 6);
         _emptyList.Margin = new Thickness(14, 20);
@@ -382,16 +383,20 @@ public sealed partial class VaultView : UserControl
     private void EntriesList_SelectionChanged()
     {
         if (_suppressSelection) return;
-        if (_entriesList.SelectedItem is ListHeader)
+        var headers = _entriesList.SelectedItems?.OfType<ListHeader>().ToList() ?? new();
+        if (headers.Count > 0)
         {
+            // Folder headings in the list can't be selected (a Shift-click range can include them).
             _suppressSelection = true;
-            _entriesList.SelectedItem = _selected;
+            foreach (var h in headers) _entriesList.SelectedItems!.Remove(h);
+            if (_entriesList.SelectedItems!.Count == 0 && _selected is not null) _entriesList.SelectedItem = _selected;
             _suppressSelection = false;
-            return;
         }
-        if (_entriesList.SelectedItem is not VaultEntry entry) return;
+        var picked = SelectedEntries();
+        if (picked.Count == 0) return;
         _isEditing = false; // picking another entry abandons an unsaved edit
-        ShowEntry(entry);
+        if (picked.Count == 1) ShowEntry(picked[0]);
+        else ShowMultiDetail(picked);
     }
 
     private void ShowEmptyDetail()

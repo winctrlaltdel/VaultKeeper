@@ -2,6 +2,18 @@
 
 All notable changes to VaultKeeper.
 
+## v1.2 — Select several entries (unreleased)
+
+### New
+- **Select several entries at once** on Windows and Linux: Ctrl-click adds or removes an entry, Shift-click selects
+  a range. Drag the selection onto a folder, "No folder" or the recycle bin in the sidebar, or use **Move to folder**
+  and **Move to recycle bin** in the detail pane or the right-click menu. In the recycle bin, restore or delete
+  several entries together.
+
+### Fixes
+- Cloud sync and shared folders work on network folders opened through KDE's Dolphin (kio-fuse), which failed with
+  "Inappropriate ioctl for device".
+
 ## v1.1 — VaultKeeper for Linux (December 21, 2026)
 
 ### New

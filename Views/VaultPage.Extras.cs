@@ -450,7 +450,7 @@ public sealed partial class VaultPage
             return;
         }
         _draggedFolder = nav;
-        _draggedEntry = null;
+        _draggedEntries = null;
         e.Data.SetText(nav.Name);
         e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
     }
