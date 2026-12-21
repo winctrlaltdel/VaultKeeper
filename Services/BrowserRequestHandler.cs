@@ -7,7 +7,7 @@ namespace VaultKeeper.Services;
 
 /// <summary>
 /// Answers the Firefox add-on (runs on the UI thread). Requests:
-///   status | pair | find {url} | get {url, entryId}
+///   status | pair | find {url} | get {url, entryId} | totp {url, entryId} | check / save / update {url, username, password}
 /// Every request except status/pair needs a paired add-on and an unlocked vault, and "get" (which returns
 /// the password) needs a Windows Hello fingerprint check each time.
 /// </summary>
@@ -16,6 +16,9 @@ public sealed class BrowserRequestHandler
     private readonly MainWindow _window;
     private readonly VaultService _vault = VaultService.Instance;
     private bool _pairDialogOpen;
+    // Entries whose login was just filled after a fingerprint check: their 2FA code can follow without a second check.
+    private readonly Dictionary<string, DateTimeOffset> _recentFills = new();
+    private static readonly TimeSpan TotpGrace = TimeSpan.FromMinutes(5);
 
     public BrowserRequestHandler(MainWindow window) => _window = window;
 
@@ -53,7 +56,13 @@ public sealed class BrowserRequestHandler
                 var matches = new JsonArray();
                 foreach (var e in _vault.FindEntriesForUrl(page))
                 {
-                    matches.Add(new JsonObject { ["id"] = e.Id, ["title"] = e.Title, ["username"] = e.Data.Username });
+                    matches.Add(new JsonObject
+                    {
+                        ["id"] = e.Id,
+                        ["title"] = e.Title,
+                        ["username"] = e.Data.Username,
+                        ["hasTotp"] = TotpSettings.FromEntry(e.Data) is not null,
+                    });
                 }
                 return Ok(new JsonObject { ["matches"] = matches });
             }
@@ -71,7 +80,34 @@ public sealed class BrowserRequestHandler
                 if (!_vault.IsUnlocked) return Fail("locked", "VaultKeeper locked while waiting.");
 
                 _window.MarkActivity();
-                return Ok(new JsonObject { ["username"] = entry.Data.Username, ["password"] = entry.Data.Password });
+                _recentFills[entry.Id] = DateTimeOffset.UtcNow;
+                return Ok(new JsonObject
+                {
+                    ["username"] = entry.Data.Username,
+                    ["password"] = entry.Data.Password,
+                    ["hasTotp"] = TotpSettings.FromEntry(entry.Data) is not null,
+                });
+            }
+            case "totp":
+            {
+                var entryId = request["entryId"]?.GetValue<string>();
+                var entry = _vault.FindEntriesForUrl(page).FirstOrDefault(e => e.Id == entryId);
+                if (entry is null) return Fail("no_match", "No saved login matches this site.");
+                var totp = TotpSettings.FromEntry(entry.Data);
+                if (totp is null) return Fail("no_totp", "This login has no 2FA code saved in VaultKeeper.");
+
+                bool recent = _recentFills.TryGetValue(entry.Id, out var when) && DateTimeOffset.UtcNow - when < TotpGrace;
+                if (!recent)
+                {
+                    if (!await WindowsHello.IsAvailableAsync())
+                        return Fail("hello_unavailable", "Windows Hello (fingerprint) isn't available on this PC.");
+                    if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: 2FA code for {page.Host}"))
+                        return Fail("verify_failed", "The fingerprint check was cancelled.");
+                    if (!_vault.IsUnlocked) return Fail("locked", "VaultKeeper locked while waiting.");
+                }
+                _recentFills.Remove(entry.Id); // one code per fingerprint
+                _window.MarkActivity();
+                return Ok(new JsonObject { ["code"] = totp.Code(DateTimeOffset.UtcNow) });
             }
             case "check":
             {

@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -52,7 +53,61 @@ public sealed partial class VaultPage
         foreach (var field in _draft.Fields) AddFieldRow(field);
         var add = new Button { Content = "Add field" };
         add.Click += (_, _) => AddFieldRow(new CustomField("", "", false), focus: true);
-        FieldsEdit.Children.Add(add);
+        var addTotp = new Button { Content = "Add 2FA code (TOTP)…" };
+        ToolTipService.SetToolTip(addTotp, "Store the secret from a site's authenticator-app setup so VaultKeeper can show the 6-digit codes");
+        addTotp.Click += async (_, _) => await AddTotpFieldAsync();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        buttons.Children.Add(add);
+        buttons.Children.Add(addTotp);
+        FieldsEdit.Children.Add(buttons);
+    }
+
+    private async Task AddTotpFieldAsync()
+    {
+        if (_fieldRows.Any(r => TotpSettings.FieldNames.Any(n => n.Equals(r.Name.Text.Trim(), StringComparison.OrdinalIgnoreCase))))
+        {
+            ShowToast("This entry already has a 2FA (TOTP) field.", InfoBarSeverity.Informational);
+            return;
+        }
+        var box = new TextBox
+        {
+            PlaceholderText = "JBSW Y3DP EHPK 3PXP   or   otpauth://totp/…",
+            Header = "Secret key or otpauth:// link",
+        };
+        var error = new TextBlock { Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"], TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var panel = new StackPanel { Spacing = 10, MaxWidth = 440 };
+        panel.Children.Add(new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Text = "When a site shows a QR code for an authenticator app, look for \"Can't scan it?\" or \"Enter a setup key\" and paste that key here. " +
+                   "VaultKeeper then shows the current 6-digit code on this entry, and Firefox auto-login can fill it in.",
+        });
+        panel.Children.Add(box);
+        panel.Children.Add(error);
+        var dialog = new ContentDialog
+        {
+            Title = "Add a 2FA code",
+            Content = panel,
+            PrimaryButtonText = "Add",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot,
+        };
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            var parsed = TotpSettings.TryParse(box.Text);
+            if (parsed is null)
+            {
+                error.Text = "That isn't a valid setup key. It should be letters A–Z and digits 2–7, or an otpauth://totp/ link.";
+                error.Visibility = Visibility.Visible;
+                args.Cancel = true;
+                return;
+            }
+            error.Text = "Current code: " + TotpSettings.Pretty(parsed.Code(DateTimeOffset.UtcNow));
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        AddFieldRow(new CustomField("TOTP", box.Text.Trim(), true));
+        ShowToast("2FA code added. Save the entry to keep it.", InfoBarSeverity.Informational);
     }
 
     private void AddFieldRow(CustomField field, bool focus = false)
@@ -110,12 +165,18 @@ public sealed partial class VaultPage
 
     private void BuildFieldsView(EntryData data)
     {
+        StopTotpTimer();
         FieldsView.Children.Clear();
         FieldsView.Visibility = Vis(data.Fields.Count > 0);
         if (data.Fields.Count == 0) return;
         FieldsView.Children.Add(new TextBlock { Text = "Custom fields", Style = Res("CaptionTextBlockStyle"), Opacity = 0.7 });
 
         var card = new StackPanel { Spacing = 14 };
+        var totpField = TotpSettings.FieldOf(data);
+        if (totpField is not null && TotpSettings.TryParse(totpField.Value) is { } totp)
+        {
+            card.Children.Add(BuildTotpRow(totp));
+        }
         foreach (var field in data.Fields)
         {
             var f = field;
@@ -157,6 +218,59 @@ public sealed partial class VaultPage
         }
         FieldsView.Children.Add(Card(card));
     }
+
+    // ---------------------------------------------------------------- 2FA codes
+
+    private DispatcherQueueTimer? _totpTimer;
+
+    private Grid BuildTotpRow(TotpSettings totp)
+    {
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel { Spacing = 2 };
+        text.Children.Add(new TextBlock { Text = "2FA code" + (totp.Issuer is { Length: > 0 } i ? " · " + i : ""), Style = Res("CaptionTextBlockStyle"), Opacity = 0.7 });
+        var code = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 22, IsTextSelectionEnabled = true };
+        text.Children.Add(code);
+        grid.Children.Add(text);
+        var ring = new ProgressRing { IsIndeterminate = false, Width = 22, Height = 22, Maximum = totp.Period, VerticalAlignment = VerticalAlignment.Center };
+        var seconds = new TextBlock { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var ringHost = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        ringHost.Children.Add(ring);
+        ringHost.Children.Add(seconds);
+        ToolTipService.SetToolTip(ringHost, "Seconds until the next code");
+        Grid.SetColumn(ringHost, 1);
+        grid.Children.Add(ringHost);
+        var copy = new Button { Content = new FontIcon { Glyph = "\uE8C8", FontSize = 14 }, VerticalAlignment = VerticalAlignment.Center };
+        ToolTipService.SetToolTip(copy, "Copy 2FA code");
+        copy.Click += (_, _) =>
+        {
+            ClipboardService.CopySecret(totp.Code(DateTimeOffset.UtcNow), DispatcherQueue);
+            ShowToast("2FA code copied.");
+        };
+        Grid.SetColumn(copy, 2);
+        grid.Children.Add(copy);
+
+        void Tick()
+        {
+            var now = DateTimeOffset.UtcNow;
+            code.Text = TotpSettings.Pretty(totp.Code(now));
+            int left = totp.SecondsLeft(now);
+            ring.Value = left;
+            seconds.Text = left.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            code.Foreground = left <= 5 ? (Brush)Application.Current.Resources["SystemFillColorCautionBrush"] : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+        }
+        Tick();
+        _totpTimer?.Stop();
+        _totpTimer = DispatcherQueue.CreateTimer();
+        _totpTimer.Interval = TimeSpan.FromSeconds(1);
+        _totpTimer.Tick += (_, _) => Tick();
+        _totpTimer.Start();
+        return grid;
+    }
+
+    private void StopTotpTimer() => _totpTimer?.Stop();
 
     // ---------------------------------------------------------------- attachments
 

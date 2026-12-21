@@ -98,7 +98,30 @@ async function fillEntry(tab, entryId) {
   }
   const creds = { username: got.username || "", password: got.password || "" };
   filled.set(tab.id, { host: hostOf(tab.url), creds, until: Date.now() + CACHE_MS });
+  if (got.hasTotp) totpNext.set(tab.id, { site: siteKey(tab.url), entryId, until: Date.now() + TOTP_WINDOW_MS });
   return { fill: creds };
+}
+
+// ---- 2FA codes after signing in ----
+
+const TOTP_WINDOW_MS = 5 * 60 * 1000;
+const totpNext = new Map(); // tabId -> { site, entryId, until }: login just filled, its 2FA page may follow
+
+async function handleOtpPage(tab, stage) {
+  const next = totpNext.get(tab.id);
+  let entryId = next && next.until > Date.now() && next.site === siteKey(tab.url) ? next.entryId : null;
+  if (!entryId) {
+    if (stage !== "manual") return { none: true }; // never prompt on a code box out of the blue
+    const found = await native({ action: "find", url: tab.url });
+    if (!found.ok) return { error: found, show: true };
+    const withCode = (found.matches || []).filter(m => m.hasTotp);
+    if (withCode.length === 0) return { error: { message: "No saved login for this site has a 2FA code in VaultKeeper." }, show: true };
+    entryId = withCode[0].id;
+  }
+  const res = await native({ action: "totp", url: tab.url, entryId });
+  totpNext.delete(tab.id);
+  if (!res.ok) return { error: res, show: stage === "manual" || res.error !== "no_totp" };
+  return { code: res.code };
 }
 
 // ---- offering to save new / changed logins ----
@@ -180,6 +203,7 @@ async function answerOffer(tab, choice) {
 
 browser.tabs.onRemoved.addListener(tabId => {
   filled.delete(tabId);
+  totpNext.delete(tabId);
   pendingOffer.delete(tabId);
   rememberedUser.delete(tabId);
 });
@@ -190,6 +214,8 @@ browser.runtime.onMessage.addListener(async (msg, sender) => {
       return sender.tab ? handleLoginPage(sender.tab, msg.stage) : undefined;
     case "choose":
       return sender.tab ? fillEntry(sender.tab, msg.entryId) : undefined;
+    case "otp-page":
+      return sender.tab ? handleOtpPage(sender.tab, msg.stage) : undefined;
     case "forget": // the password was filled: login done
       if (sender.tab) {
         filled.delete(sender.tab.id);

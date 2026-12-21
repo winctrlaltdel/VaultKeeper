@@ -6,6 +6,7 @@
   let stopped = false;       // no matching login / error: don't keep asking on this page
   let userFilled = false;    // step one of a two-step login is done
   let passwordFilled = false;
+  let otpFilled = false;
   let timer = null;
 
   const TEXT_TYPES = new Set(["text", "email", "tel", ""]);
@@ -73,8 +74,53 @@
     else if (field.form) field.form.requestSubmit ? field.form.requestSubmit() : field.form.submit();
   }
 
+  // ---- 2FA code boxes ----
+
+  const OTP_HINT = /one-?time|otp|totp|2fa|mfa|two.?factor|verification.?code|security.?code|auth(entication|enticator)?.?code|passcode|token/i;
+
+  // One box for the whole code, or a row of single-digit boxes.
+  function findOtpFields() {
+    const inputs = Array.from(document.querySelectorAll("input")).filter(i =>
+      visible(i) && TEXT_TYPES.has((i.getAttribute("type") || "text").toLowerCase()) || (visible(i) && i.type === "number"));
+    const single = inputs.find(i => /one-time-code/i.test(i.autocomplete || "")) ||
+      inputs.find(i => OTP_HINT.test(describe(i)) && !(i.maxLength > 0 && i.maxLength < 6));
+    if (single) return [single];
+    const digits = inputs.filter(i => i.maxLength === 1);
+    if (digits.length >= 6 && digits.length <= 8) return digits;
+    return null;
+  }
+
+  let otpQuietUntil = 0;
+
+  async function attemptOtp(stage) {
+    if (otpFilled || (stage !== "manual" && Date.now() < otpQuietUntil)) return null;
+    if (document.querySelector('input[type="password"]') && Array.from(document.querySelectorAll('input[type="password"]')).some(visible)) return null;
+    const boxes = findOtpFields();
+    if (!boxes) return null;
+    busy = true;
+    try {
+      const res = await browser.runtime.sendMessage({ type: "otp-page", stage });
+      if (res && res.code) {
+        otpFilled = true;
+        if (boxes.length === 1) setValue(boxes[0], res.code);
+        else res.code.split("").forEach((c, i) => { if (boxes[i]) setValue(boxes[i], c); });
+        setTimeout(() => submit(boxes[boxes.length - 1]), 250);
+        return { ok: true };
+      }
+      if (res && res.error && res.show) toast(res.error.message || "VaultKeeper couldn't fill the 2FA code.");
+      if (res && !res.none) otpFilled = true; // don't ask again on this page after an error
+      if (res && res.none) { otpQuietUntil = Date.now() + 3000; return null; }
+      return { ok: false, message: res && res.error && res.error.message };
+    } finally {
+      busy = false;
+    }
+  }
+
   async function attempt(stage) {
-    if (busy || (stopped && stage !== "manual") || passwordFilled) return { ok: true };
+    if (busy) return { ok: true };
+    const otp = await attemptOtp(stage);
+    if (otp) return otp;
+    if ((stopped && stage !== "manual") || passwordFilled) return { ok: true };
     const { password, username } = findFields();
     const usernameOnlyStep = !password && username && !userFilled &&
       USERNAME_HINT.test(describe(username)) && looksLikeLoginStep(username);
@@ -273,6 +319,7 @@
     if (msg && msg.type === "fill-now") {
       stopped = false;
       passwordFilled = false;
+      otpFilled = false;
       return attempt("manual");
     }
     return undefined;
@@ -284,7 +331,7 @@
   attempt("auto");
   // Single-page apps add the login form (or the password step) later.
   new MutationObserver(() => {
-    if (passwordFilled || stopped) return;
+    if ((passwordFilled || stopped) && otpFilled) return;
     clearTimeout(timer);
     timer = setTimeout(() => attempt("auto"), 400);
   }).observe(document.documentElement, { childList: true, subtree: true });

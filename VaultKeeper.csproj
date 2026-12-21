@@ -20,11 +20,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Release: b1.4 (beta) -->
-    <Version>1.4.0-beta</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
-    <InformationalVersion>b1.4</InformationalVersion>
+    <!-- Release: b1.5 (beta) -->
+    <Version>1.5.0-beta</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
+    <InformationalVersion>b1.5</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
     <Company>WinCtrlAltDel</Company>
@@ -57,6 +57,8 @@
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <!-- Lock when Windows locks or the PC sleeps. -->
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.*" />
+    <!-- YubiKey challenge-response unlock (Apache-2.0). -->
+    <PackageReference Include="Yubico.YubiKey" Version="1.18.2" />
   </ItemGroup>
 
   <!--

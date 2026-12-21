@@ -64,6 +64,7 @@ public sealed partial class VaultPage : Page
         sync.StatusChanged -= Sync_StatusChanged;
         sync.RemoteChangesApplied -= Sync_RemoteChangesApplied;
         App.MainWindow!.ExternalChange -= Window_ExternalChange;
+        StopTotpTimer();
     }
 
     private void Window_ExternalChange(object? sender, string message)
@@ -137,6 +138,32 @@ public sealed partial class VaultPage : Page
     }
 
     private async void Firefox_Click(object sender, RoutedEventArgs e) => await AutoLoginDialogs.ShowFirefoxAsync(XamlRoot);
+
+    private async void Health_Click(object sender, RoutedEventArgs e)
+    {
+        var open = await SecurityDialogs.ShowHealthAsync(XamlRoot, _entries);
+        if (open is null) return;
+        _suppressSearch = true;
+        SearchBox.Text = "";
+        _suppressSearch = false;
+        Reload(FolderNavItem.AllKey, open.Id);
+    }
+
+    private async void RecoveryKey_Click(object sender, RoutedEventArgs e) => await SecurityDialogs.ShowRecoveryKeyAsync(XamlRoot);
+
+    private async void SecondFactor_Click(object sender, RoutedEventArgs e)
+    {
+        var before = _vault.SecondFactor;
+        await SecurityDialogs.ShowSecondFactorAsync(XamlRoot);
+        var after = _vault.SecondFactor;
+        if (before != after)
+            ShowToast(after switch
+            {
+                SecondFactorKind.KeyFile => "Unlocking now also needs your key file.",
+                SecondFactorKind.YubiKey => "Unlocking now also needs your YubiKey.",
+                _ => "Unlocking needs only your PIN or password again.",
+            });
+    }
 
     private async void CloudSync_Click(object sender, RoutedEventArgs e)
     {
@@ -348,6 +375,7 @@ public sealed partial class VaultPage : Page
 
     private void ShowEmptyDetail()
     {
+        StopTotpTimer();
         _selected = null;
         EmptyDetail.Visibility = Visibility.Visible;
         ViewPanel.Visibility = Visibility.Collapsed;
@@ -700,6 +728,11 @@ public sealed partial class VaultPage : Page
         _draft.Tags = ParseTags(TagsBox.Text);
         _draft.Notes = NotesBox.Text.TrimEnd();
         _draft.Fields = ReadFieldsEditor();
+        if (TotpSettings.FieldOf(_draft) is { } totpField && TotpSettings.TryParse(totpField.Value) is null)
+        {
+            ShowValidation($"The \"{totpField.Name}\" field isn't a valid 2FA setup key. Fix it or remove the field.");
+            return;
+        }
         _draft.ExpiresEnabled = ExpiresToggle.IsOn;
         _draft.ExpiresOn = ExpiresToggle.IsOn ? expiresOn : null;
         var folderId = (FolderCombo.SelectedItem as FolderChoice)?.Id;
@@ -995,9 +1028,16 @@ public sealed partial class VaultPage : Page
                 if (problem is null)
                 {
                     dialog.IsPrimaryButtonEnabled = false;
-                    bool ok = await _vault.ChangeCredentialAsync(current.Password, newSecret.Password, newType);
+                    try
+                    {
+                        bool ok = await _vault.ChangeCredentialAsync(current.Password, newSecret.Password, newType);
+                        if (!ok) problem = currentIsPin ? "Your current PIN is incorrect." : "Your current password is incorrect.";
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        problem = ex.Message;
+                    }
                     dialog.IsPrimaryButtonEnabled = true;
-                    if (!ok) problem = currentIsPin ? "Your current PIN is incorrect." : "Your current password is incorrect.";
                 }
                 if (problem is not null)
                 {

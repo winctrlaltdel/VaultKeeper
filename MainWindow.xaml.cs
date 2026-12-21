@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Window
             _browserBridge.Stop();
             VaultService.Instance.AutoBackupIfDue();
             VaultService.Instance.Lock();
+            Views.SecurityDialogs.CleanUpTempFiles();
         };
 
         RootFrame.Navigate(VaultService.Instance.IsInitialized ? typeof(LockPage) : typeof(SetupPage));

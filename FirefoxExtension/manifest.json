@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "VaultKeeper Auto-Login",
-  "version": "1.1.0",
-  "description": "Signs you in with logins from your VaultKeeper vault after a fingerprint check.",
+  "version": "1.2.0",
+  "description": "Signs you in with logins and 2FA codes from your VaultKeeper vault after a fingerprint check.",
   "browser_specific_settings": {
     "gecko": {
       "id": "vaultkeeper@winctrlaltdel",

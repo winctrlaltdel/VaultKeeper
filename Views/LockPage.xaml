@@ -16,6 +16,22 @@
 
                 <PasswordBox x:Name="SecretBox" Header="PIN" KeyDown="SecretBox_KeyDown" />
 
+                <StackPanel x:Name="KeyFilePanel" Visibility="Collapsed" Spacing="4">
+                    <TextBlock Text="Key file" Style="{StaticResource CaptionTextBlockStyle}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="KeyFileBox" IsReadOnly="True" PlaceholderText="Pick your key file" />
+                        <Button Grid.Column="1" Content="Browse…" Click="BrowseKeyFile_Click" />
+                    </Grid>
+                </StackPanel>
+
+                <TextBlock x:Name="YubiKeyHint" Visibility="Collapsed" TextWrapping="Wrap" Opacity="0.8"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Text="Plug in your YubiKey before you unlock. Touch it if it blinks." />
+
                 <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap"
                            Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                 <TextBlock x:Name="LockoutText" Visibility="Collapsed" TextWrapping="Wrap"
@@ -41,6 +57,9 @@
                         <TextBlock Text="Unlock with badge + fingerprint" />
                     </StackPanel>
                 </Button>
+
+                <HyperlinkButton x:Name="RecoveryLink" HorizontalAlignment="Center" Visibility="Collapsed"
+                                 Content="Forgot your PIN? Use recovery key" Click="Recovery_Click" />
             </StackPanel>
         </Border>
     </Grid>

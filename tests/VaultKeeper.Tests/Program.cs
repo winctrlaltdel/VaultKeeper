@@ -210,6 +210,58 @@ Test("Password generator", () =>
     Check(!pw.Any(c => "Il1O0".Contains(c)), "no look-alikes");
 });
 
+// ---------------------------------------------------------------- 2FA codes and password health
+
+Test("TOTP codes match RFC 6238", () =>
+{
+    // RFC 6238 appendix B: SHA-1 secret "12345678901234567890", 8 digits.
+    var t = TotpSettings.TryParse("otpauth://totp/Example:alice@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&issuer=Example")!;
+    Check(t is not null, "otpauth link parses");
+    Check(t.Code(DateTimeOffset.FromUnixTimeSeconds(59)) == "94287082", "T=59 -> 94287082, got " + t.Code(DateTimeOffset.FromUnixTimeSeconds(59)));
+    Check(t.Code(DateTimeOffset.FromUnixTimeSeconds(1111111109)) == "07081804", "T=1111111109");
+    Check(t.Code(DateTimeOffset.FromUnixTimeSeconds(20000000000)) == "65353130", "T=20000000000");
+    Check(t.Issuer == "Example" && t.Account == "alice@example.com", "issuer and account");
+    var plain = TotpSettings.TryParse("gezd gnbv gy3t qojq gezd gnbv gy3t qojq")!;
+    Check(plain is not null && plain.Digits == 6 && plain.Code(DateTimeOffset.FromUnixTimeSeconds(59)) == "287082", "plain Base32 secret, 6 digits");
+    Check(TotpSettings.TryParse("not a secret!") is null, "junk rejected");
+    Check(TotpSettings.TryParse("otpauth://hotp/x?secret=GEZDGNBV") is null, "HOTP rejected");
+    var sha256 = TotpSettings.TryParse("otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA&digits=8&algorithm=SHA256")!;
+    Check(sha256.Code(DateTimeOffset.FromUnixTimeSeconds(59)) == "46119246", "SHA-256 vector");
+    var data = new EntryData { Fields = { new CustomField("otp", "JBSWY3DPEHPK3PXP", true) } };
+    Check(TotpSettings.FromEntry(data) is not null, "KeePassXC 'otp' field recognised");
+    Check(TotpSettings.Pretty("123456") == "123 456", "pretty");
+});
+
+Test("Password health finds weak, reused and old passwords", () =>
+{
+    var now = DateTimeOffset.UtcNow;
+    var old = now.AddDays(-500);
+    var list = new List<VaultEntry>
+    {
+        new("w1", null, new EntryData { Title = "weak", Password = "password1" }, now, now),
+        new("w2", null, new EntryData { Title = "pattern", Password = "Summer2024!" }, now, now),
+        new("s1", null, new EntryData { Title = "strong a", Password = "x7#Lq9!vR2@mZp4$Tb8w" }, now, now),
+        new("s2", null, new EntryData { Title = "strong b", Password = "x7#Lq9!vR2@mZp4$Tb8w" }, now, now),
+        new("o1", null, new EntryData { Title = "old", Password = "Kf8$mQ2!zR7#pL4@wX9v" }, old, old),
+        new("o2", null, new EntryData { Title = "changed recently", Password = "Hn3@vB8!qM5#tK2$rY7c",
+            PasswordHistory = { new PasswordHistoryItem("older", now.AddDays(-10)) } }, old, old),
+        new("t1", null, new EntryData { Title = "trashed", Password = "123456", DeletedUtc = now }, now, now),
+        new("n1", null, new EntryData { Title = "note" }, now, now),
+    };
+    var r = PasswordHealth.Analyze(list, now);
+    Check(r.Checked == 6, "trash and empty passwords skipped, got " + r.Checked);
+    Check(r.Weak.Select(i => i.Entry.Id).OrderBy(x => x).SequenceEqual(new[] { "w1", "w2" }), "weak: " + string.Join(",", r.Weak.Select(i => i.Entry.Id)));
+    Check(r.Reused.Count == 1 && r.Reused[0].Count == 2, "one reused pair");
+    Check(r.Old.Select(i => i.Entry.Id).SequenceEqual(new[] { "o1" }), "old: " + string.Join(",", r.Old.Select(i => i.Entry.Id)));
+    Check(r.Score == 17, "score 1 of 6 clean = 17, got " + r.Score);
+    Check(PasswordHealth.Estimate("correct-horse-battery-staple-orbit").Rating >= StrengthRating.Strong, "long passphrase is strong");
+    Check(PasswordHealth.Estimate("aaaaaaaaaaaaaaaa").Rating <= StrengthRating.Weak, "repeats are weak");
+    Check(PasswordHealth.Estimate("P@ssw0rd").Rating == StrengthRating.VeryWeak, "leetspeak common password");
+    Check(PasswordHealth.Sha1Hex("password") == "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8", "SHA-1 for the breach check");
+    var range = PasswordHealth.ParseRange("1E4C9B93F3F0682250B6CF8331B7EE68FD8:3861493\r\n0000000000000000000000000000000000A:0\r\n");
+    Check(range["1E4C9B93F3F0682250B6CF8331B7EE68FD8"] == 3861493 && range.Count == 2, "range response parsed");
+});
+
 try { Directory.Delete(dir, true); } catch { }
 Console.WriteLine($"\n{passed} checks passed, {failures} failed.");
 return failures;

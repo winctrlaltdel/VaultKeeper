@@ -74,25 +74,28 @@ public sealed partial class VaultService
         var record = await Task.Run(() => WrapKey(vaultKey, secret));
         SaveKeyRecord(record, type);
         _vaultKey = vaultKey;
+        RememberFactor(null);
         EnsureSyncIdentity();
     }
 
-    public async Task<UnlockResult> UnlockAsync(string secret)
+    /// <param name="factor">Key-file hash or YubiKey response, when a second factor is set up.</param>
+    public async Task<UnlockResult> UnlockAsync(string secret, byte[]? factor = null)
     {
         var remaining = GetLockoutRemaining();
         if (remaining > TimeSpan.Zero) return new UnlockResult(UnlockStatus.LockedOut, remaining);
 
-        var (status, key) = await Task.Run(() => Unwrap(secret));
+        var (status, key) = await Task.Run(() => Unwrap(secret, factor));
         switch (status)
         {
             case UnlockStatus.Success:
                 _db.DeleteMeta(Meta.FailedAttempts, Meta.LockoutUntil);
                 _vaultKey = key;
+                RememberFactor(factor);
                 if (_db.GetMetaString(Meta.Kdf) != KdfArgon2id)
                 {
                     // Vaults from b1.3 and earlier used PBKDF2: re-protect with Argon2id now that we have the PIN.
                     var type = CurrentCredentialType;
-                    var upgraded = await Task.Run(() => WrapKey(key!, secret));
+                    var upgraded = await Task.Run(() => WrapKey(key!, secret, factor));
                     SaveKeyRecord(upgraded, type);
                 }
                 return new UnlockResult(UnlockStatus.Success);
@@ -114,6 +117,7 @@ public sealed partial class VaultService
                 CryptographicOperations.ZeroMemory(_vaultKey);
                 _vaultKey = null;
             }
+            RememberFactor(null);
         }
     }
 
@@ -126,7 +130,8 @@ public sealed partial class VaultService
     public async Task<bool> ChangeCredentialAsync(string currentSecret, string newSecret, CredentialType newType)
     {
         var key = RequireKey();
-        var (status, verified) = await Task.Run(() => Unwrap(currentSecret));
+        var factor = CurrentFactorOrThrow();
+        var (status, verified) = await Task.Run(() => Unwrap(currentSecret, factor));
         if (status != UnlockStatus.Success || verified is null) return false;
         try
         {
@@ -137,7 +142,7 @@ public sealed partial class VaultService
             CryptographicOperations.ZeroMemory(verified);
         }
 
-        var record = await Task.Run(() => WrapKey(key, newSecret));
+        var record = await Task.Run(() => WrapKey(key, newSecret, factor));
         SaveKeyRecord(record, newType);
         return true;
     }
@@ -158,11 +163,11 @@ public sealed partial class VaultService
     private sealed record KeyRecord(byte[] Salt, int Iterations, byte[] ProtectedWrappedKey);
 
     /// <summary>Wraps the vault key under a PIN/password with Argon2id (iterations field = 0).</summary>
-    private static KeyRecord WrapKey(byte[] vaultKey, string secret)
+    private static KeyRecord WrapKey(byte[] vaultKey, string secret, byte[]? factor = null)
     {
         var salt = CryptoService.RandomBytes(CryptoService.SaltSize);
         const int iterations = 0;
-        var kek = CryptoService.DeriveKeyArgon2id(secret, salt);
+        var kek = CombineFactor(CryptoService.DeriveKeyArgon2id(secret, salt), factor);
         try
         {
             var wrapped = CryptoService.Encrypt(kek, vaultKey, CryptoService.Aad("vault-key"));
@@ -190,7 +195,7 @@ public sealed partial class VaultService
         });
     }
 
-    private (UnlockStatus Status, byte[]? Key) Unwrap(string secret)
+    private (UnlockStatus Status, byte[]? Key) Unwrap(string secret, byte[]? factor = null)
     {
         var salt = _db.GetMeta(Meta.Salt) ?? throw new InvalidOperationException("Vault metadata is missing.");
         var protectedKey = _db.GetMeta(Meta.WrappedKey) ?? throw new InvalidOperationException("Vault metadata is missing.");
@@ -206,9 +211,9 @@ public sealed partial class VaultService
             return (UnlockStatus.WrongWindowsAccount, null);
         }
 
-        var kek = _db.GetMetaString(Meta.Kdf) == KdfArgon2id
+        var kek = CombineFactor(_db.GetMetaString(Meta.Kdf) == KdfArgon2id
             ? CryptoService.DeriveKeyArgon2id(secret, salt)
-            : CryptoService.DeriveKey(secret, salt, iterations);
+            : CryptoService.DeriveKey(secret, salt, iterations), factor);
         try
         {
             return (UnlockStatus.Success, CryptoService.Decrypt(kek, wrapped, CryptoService.Aad("vault-key")));
