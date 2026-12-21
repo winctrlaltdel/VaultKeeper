@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 
 namespace VaultKeeper.Services;
 
@@ -6,22 +5,22 @@ namespace VaultKeeper.Services;
 /// Keeps shared folders in step: right after unlocking, a few seconds after a local change, whenever a share
 /// file is written by someone else (checked every 30 seconds), and once more when locking.
 /// </summary>
-public sealed class ShareCoordinator
+public sealed partial class ShareCoordinator
 {
     private readonly VaultService _vault = VaultService.Instance;
-    private readonly DispatcherQueueTimer _debounceTimer;
-    private readonly DispatcherQueueTimer _pollTimer;
+    private readonly IUiTimer _debounceTimer;
+    private readonly IUiTimer _pollTimer;
     private bool _running;
     private bool _rerunRequested;
 
-    public ShareCoordinator(DispatcherQueue dispatcher)
+    public ShareCoordinator(Func<IUiTimer> createTimer)
     {
-        _debounceTimer = dispatcher.CreateTimer();
+        _debounceTimer = createTimer();
         _debounceTimer.Interval = TimeSpan.FromSeconds(3);
         _debounceTimer.IsRepeating = false;
         _debounceTimer.Tick += async (_, _) => await SyncNowAsync();
 
-        _pollTimer = dispatcher.CreateTimer();
+        _pollTimer = createTimer();
         _pollTimer.Interval = TimeSpan.FromSeconds(30);
         _pollTimer.Tick += async (_, _) =>
         {

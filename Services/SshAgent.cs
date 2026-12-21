@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using VaultKeeper.Models;
@@ -147,7 +148,13 @@ public static class SshAgent
 
     // ------------------------------------------------------------ talking to the agent
 
-    public static bool IsAgentRunning => File.Exists(@"\\.\pipe\" + PipeName);
+    /// <summary>Linux and macOS: the agent socket from SSH_AUTH_SOCK (ssh-agent, gpg-agent, GNOME Keyring, KeePassXC...).</summary>
+    private static string? UnixSocketPath =>
+        Environment.GetEnvironmentVariable("SSH_AUTH_SOCK") is { Length: > 0 } p ? p : null;
+
+    public static bool IsAgentRunning => OperatingSystem.IsWindows()
+        ? File.Exists(@"\\.\pipe\" + PipeName)
+        : UnixSocketPath is { } p && File.Exists(p);
 
     /// <summary>Adds the key. Returns null on success, or a message saying what went wrong.</summary>
     public static async Task<string?> AddAsync(SshKey key, string title, TimeSpan lifetime)
@@ -186,14 +193,14 @@ public static class SshAgent
         }
     }
 
-    public const string AgentMissingMessage =
-        "Windows' SSH agent isn't running. In an administrator PowerShell, run:  Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent";
+    public static string AgentMissingMessage => OperatingSystem.IsWindows()
+        ? "Windows' SSH agent isn't running. In an administrator PowerShell, run:  Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent"
+        : "No SSH agent was found (SSH_AUTH_SOCK isn't set). Start one, for example with: systemctl --user enable --now ssh-agent, and set SSH_AUTH_SOCK in your session.";
 
     private static async Task<byte> SendAsync(byte[] message)
     {
-        using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await pipe.ConnectAsync(cts.Token);
+        using var pipe = await ConnectAsync(cts.Token);
         var framed = Concat(BigEndian((uint)message.Length), message);
         await pipe.WriteAsync(framed, cts.Token);
         await pipe.FlushAsync(cts.Token);
@@ -206,6 +213,23 @@ public static class SshAgent
         CryptographicOperations.ZeroMemory(message);
         CryptographicOperations.ZeroMemory(framed);
         return body[0];
+    }
+
+    private static async Task<Stream> ConnectAsync(CancellationToken token)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            try { await pipe.ConnectAsync(token); return pipe; }
+            catch { pipe.Dispose(); throw; }
+        }
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(UnixSocketPath ?? throw new IOException(AgentMissingMessage)), token);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch { socket.Dispose(); throw; }
     }
 
     private static byte[] BigEndian(uint v) => new[] { (byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v };

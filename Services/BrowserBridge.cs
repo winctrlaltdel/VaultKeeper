@@ -2,8 +2,6 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.UI.Dispatching;
-using Microsoft.Win32;
 
 namespace VaultKeeper.Services;
 
@@ -18,6 +16,8 @@ public static class BrowserBridge
     public const string ChromeWebStoreExtensionId = "clhdbddackaiacioapgppcmfmbihjenn";
     public const string ChromeWebStoreUrl = "https://chromewebstore.google.com/detail/" + ChromeWebStoreExtensionId;
     public static string PipeName => "VaultKeeper.Browser." + Environment.UserName;
+    /// <summary>File name of the Firefox host manifest VaultKeeper writes on Windows.</summary>
+    public const string FirefoxManifestFileName = "firefox-native-host.json";
 
     public static JsonObject Ok(JsonObject? extra = null)
     {
@@ -31,18 +31,20 @@ public static class BrowserBridge
 }
 
 /// <summary>
-/// Firefox starts "VaultKeeper.exe &lt;manifest path&gt; &lt;add-on id&gt;" and talks to it over stdin/stdout
-/// (4-byte length + JSON). This mode never opens the vault: it only relays each message to the running
-/// VaultKeeper app over a named pipe that only the current Windows user can open.
+/// The browser starts "VaultKeeper.exe &lt;manifest path&gt; &lt;add-on id&gt;" (Linux: "vaultkeeper") and talks
+/// to it over stdin/stdout (4-byte length + JSON). This mode never opens the vault: it only relays each message
+/// to the running VaultKeeper app over a named pipe (a Unix socket on Linux) that only the current user can open.
 /// </summary>
 public static class NativeMessagingHost
 {
     public static bool IsNativeMessagingLaunch(string[] args) =>
         args.Any(a => a.Equals(BrowserBridge.ExtensionId, StringComparison.OrdinalIgnoreCase) ||
-                      a.EndsWith(FirefoxRegistration.ManifestFileName, StringComparison.OrdinalIgnoreCase) ||
+                      a.EndsWith(BrowserBridge.FirefoxManifestFileName, StringComparison.OrdinalIgnoreCase) ||
+                      a.EndsWith(BrowserBridge.HostName + ".json", StringComparison.Ordinal) ||
                       a.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase));
 
-    public static int Run()
+    /// <param name="beforeEachRelay">Windows: lets the app take focus for the fingerprint prompt.</param>
+    public static int Run(Action? beforeEachRelay = null)
     {
         using var stdin = Console.OpenStandardInput();
         using var stdout = Console.OpenStandardOutput();
@@ -55,6 +57,7 @@ public static class NativeMessagingHost
             try
             {
                 var normalized = JsonNode.Parse(message)?.ToJsonString() ?? "{}"; // single line
+                beforeEachRelay?.Invoke();
                 reply = Relay(normalized);
             }
             catch (Exception ex)
@@ -67,8 +70,6 @@ public static class NativeMessagingHost
 
     private static string Relay(string json)
     {
-        // Firefox started this process, so it may pass focus on: let VaultKeeper raise the fingerprint prompt.
-        WindowsHello.AllowFocusHandoff();
         using var pipe = new NamedPipeClientStream(".", BrowserBridge.PipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
         try
         {
@@ -117,130 +118,19 @@ public static class NativeMessagingHost
     }
 }
 
-/// <summary>Registers VaultKeeper.exe as a Firefox native messaging host for the current user.</summary>
-public static class FirefoxRegistration
-{
-    public const string ManifestFileName = "firefox-native-host.json";
-    private const string RegistryPath = @"Software\Mozilla\NativeMessagingHosts\" + BrowserBridge.HostName;
-
-    public static string ManifestPath => Path.Combine(VaultService.Instance.DataFolder, ManifestFileName);
-
-    /// <summary>Where the add-on files are copied next to the app (load manifest.json from here).</summary>
-    public static string ExtensionFolder => Path.Combine(AppContext.BaseDirectory, "FirefoxExtension");
-
-    public static bool IsRegistered
-    {
-        get
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RegistryPath);
-            return key?.GetValue("") is string path && File.Exists(path);
-        }
-    }
-
-    public static void Register()
-    {
-        var manifest = new JsonObject
-        {
-            ["name"] = BrowserBridge.HostName,
-            ["description"] = "VaultKeeper auto-login bridge",
-            ["path"] = Environment.ProcessPath,
-            ["type"] = "stdio",
-            ["allowed_extensions"] = new JsonArray(BrowserBridge.ExtensionId),
-        };
-        File.WriteAllText(ManifestPath, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        using var key = Registry.CurrentUser.CreateSubKey(RegistryPath);
-        key.SetValue("", ManifestPath);
-    }
-
-    public static void Unregister()
-    {
-        Registry.CurrentUser.DeleteSubKeyTree(RegistryPath, throwOnMissingSubKey: false);
-        try { File.Delete(ManifestPath); } catch { /* already gone */ }
-    }
-
-    /// <summary>Keeps the registered exe path current if the app was moved or rebuilt elsewhere.</summary>
-    public static void RefreshIfRegistered()
-    {
-        try
-        {
-            if (IsRegistered) Register();
-        }
-        catch { /* not critical */ }
-    }
-}
-
-/// <summary>Registers VaultKeeper.exe as a native messaging host for Chrome and Edge (current user).</summary>
-public static class ChromiumRegistration
-{
-    public const string ManifestFileName = "chromium-native-host.json";
-    private static readonly string[] RegistryPaths =
-    {
-        @"Software\Google\Chrome\NativeMessagingHosts\" + BrowserBridge.HostName,
-        @"Software\Microsoft\Edge\NativeMessagingHosts\" + BrowserBridge.HostName,
-    };
-
-    public static string ManifestPath => Path.Combine(VaultService.Instance.DataFolder, ManifestFileName);
-
-    /// <summary>The unpacked extension next to the app (Load unpacked → this folder).</summary>
-    public static string ExtensionFolder => Path.Combine(AppContext.BaseDirectory, "ChromeExtension");
-
-    public static bool IsRegistered
-    {
-        get
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RegistryPaths[0]);
-            return key?.GetValue("") is string path && File.Exists(path);
-        }
-    }
-
-    public static void Register()
-    {
-        var manifest = new JsonObject
-        {
-            ["name"] = BrowserBridge.HostName,
-            ["description"] = "VaultKeeper auto-login bridge",
-            ["path"] = Environment.ProcessPath,
-            ["type"] = "stdio",
-            ["allowed_origins"] = new JsonArray(
-                $"chrome-extension://{BrowserBridge.ChromiumExtensionId}/",
-                $"chrome-extension://{BrowserBridge.ChromeWebStoreExtensionId}/"),
-        };
-        File.WriteAllText(ManifestPath, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        foreach (var path in RegistryPaths)
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(path);
-            key.SetValue("", ManifestPath);
-        }
-    }
-
-    public static void Unregister()
-    {
-        foreach (var path in RegistryPaths) Registry.CurrentUser.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
-        try { File.Delete(ManifestPath); } catch { /* already gone */ }
-    }
-
-    public static void RefreshIfRegistered()
-    {
-        try
-        {
-            if (IsRegistered) Register();
-        }
-        catch { /* not critical */ }
-    }
-}
-
 /// <summary>
 /// Accepts connections from the relay and hands each request to the UI thread. One JSON object per line.
 /// </summary>
-public sealed class BrowserBridgeServer
+public sealed partial class BrowserBridgeServer
 {
-    private readonly DispatcherQueue _dispatcher;
+    private readonly Func<Func<Task>, bool> _post;
     private readonly Func<JsonObject, Task<JsonObject>> _handler;
     private CancellationTokenSource? _cts;
 
-    public BrowserBridgeServer(DispatcherQueue dispatcher, Func<JsonObject, Task<JsonObject>> handler)
+    /// <param name="post">Queues work on the UI thread; returns false if the app is closing.</param>
+    public BrowserBridgeServer(Func<Func<Task>, bool> post, Func<JsonObject, Task<JsonObject>> handler)
     {
-        _dispatcher = dispatcher;
+        _post = post;
         _handler = handler;
     }
 
@@ -319,7 +209,7 @@ public sealed class BrowserBridgeServer
     private Task<JsonObject> RunOnUiThread(Func<Task<JsonObject>> work)
     {
         var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool queued = _dispatcher.TryEnqueue(async () =>
+        bool queued = _post(async () =>
         {
             try { tcs.SetResult(await work()); }
             catch (Exception ex) { tcs.SetException(ex); }

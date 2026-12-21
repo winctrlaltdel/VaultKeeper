@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The vault engine shared by the Windows and Linux apps: encryption, the vault database, sync, shared
+    folders, import/export, TOTP, passkeys, password health. No UI code.
+    The Windows app compiles these same files in place; the Linux app and the self-tests reference this library.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>VaultKeeper</RootNamespace>
+    <AssemblyName>VaultKeeper.Core</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>1.0.0</Version>
+    <InformationalVersion>v1.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Helpers\AppInfo.cs;..\Helpers\TextHelpers.cs" LinkBase="Helpers" />
+    <Compile Include="..\Models\EntryData.cs;..\Models\EntryTemplates.cs;..\Models\IconCatalog.cs;..\Models\SmallModels.cs;..\Models\VaultEntry.cs" LinkBase="Models" />
+    <Compile Include="..\Services\AppSettings.cs;..\Services\AutoTypeSequence.cs;..\Services\CloudProviders.cs;..\Services\CrashLog.cs;..\Services\CryptoService.cs;..\Services\ImportExport.cs;..\Services\Passkeys.cs;..\Services\PasswordHealth.cs;..\Services\Sharing.cs;..\Services\SshAgent.cs;..\Services\Totp.cs;..\Services\UpdateService.cs;..\Services\UserKeyProtector.cs;..\Services\UiTimer.cs;..\Services\BrowserBridge.cs;..\Services\BrowserRequestHandler.cs;..\Services\SyncCoordinator.cs;..\Services\ShareCoordinator.cs;..\Services\VaultDatabase.cs;..\Services\VaultService*.cs" LinkBase="Services" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.*" />
+    <!-- KeePassLib (GPL-2.0-or-later): KeePass .kdbx import/export and Argon2. -->
+    <PackageReference Include="pt.KeePassLibStd" Version="2.50.0.4849" />
+    <!-- KeePassLibStd pulls in SkiaSharp 2.80 (known libwebp vulnerability); use the patched 2.88 line. -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="System.Formats.Cbor" Version="10.0.*" />
+  </ItemGroup>
+</Project>

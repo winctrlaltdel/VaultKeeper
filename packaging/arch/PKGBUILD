@@ -1,0 +1,53 @@
+# Maintainer: WinCtrlAltDel <winctrlaltdel@users.noreply.github.com>
+#
+# VaultKeeper for Arch Linux. Builds the Linux app (Avalonia) from a tagged GitHub release.
+# Build and install:  makepkg -si
+# To build from your own checkout instead, run packaging/linux/install.sh in the repository.
+
+pkgname=vaultkeeper
+_tag=v1.1-beta1
+pkgver=${_tag#v}; pkgver=${pkgver//-/}
+pkgrel=1
+pkgdesc="Password manager with an encrypted vault, 2FA codes, passkeys, cloud sync and browser auto-login"
+arch=('x86_64' 'aarch64')
+url="https://github.com/winctrlaltdel/VaultKeeper"
+license=('GPL-3.0-or-later')
+depends=('dotnet-runtime-10.0' 'fontconfig' 'libx11' 'libice' 'libsm' 'glib2' 'hicolor-icon-theme')
+makedepends=('dotnet-sdk-10.0')
+optdepends=('libsecret: keep the device key in GNOME Keyring or KWallet (recommended)'
+            'xdg-utils: open websites and files from VaultKeeper'
+            'openssh: SSH agent support'
+            'pcsclite: YubiKey unlock'
+            'yubikey-manager: YubiKey setup')
+options=('!strip' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
+sha256sums=('SKIP')
+
+_rid() {
+  case "$CARCH" in
+    aarch64) echo linux-arm64 ;;
+    *) echo linux-x64 ;;
+  esac
+}
+
+build() {
+  cd "VaultKeeper-${_tag#v}"
+  export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+  dotnet publish Linux/VaultKeeper.Linux.csproj -c Release -r "$(_rid)" --self-contained false \
+    -p:DebugType=none -o "$srcdir/out"
+}
+
+package() {
+  cd "VaultKeeper-${_tag#v}"
+  install -d "$pkgdir/usr/lib/$pkgname" "$pkgdir/usr/bin"
+  cp -a "$srcdir/out/." "$pkgdir/usr/lib/$pkgname/"
+  # The browser add-ons, for loading by hand (Firefox: about:debugging; Chromium: Load unpacked).
+  cp -a FirefoxExtension ChromeExtension "$pkgdir/usr/lib/$pkgname/"
+  ln -s "/usr/lib/$pkgname/vaultkeeper" "$pkgdir/usr/bin/vaultkeeper"
+
+  install -Dm644 packaging/linux/vaultkeeper.desktop "$pkgdir/usr/share/applications/vaultkeeper.desktop"
+  install -Dm644 Assets/icon-128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/vaultkeeper.png"
+  install -Dm644 Assets/icon-512.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/vaultkeeper.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 docs/LINUX.md "$pkgdir/usr/share/doc/$pkgname/LINUX.md"
+}

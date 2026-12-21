@@ -1,6 +1,4 @@
 using System.Text.Json.Nodes;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using VaultKeeper.Models;
 using static VaultKeeper.Services.BrowserBridge;
 
@@ -10,18 +8,18 @@ namespace VaultKeeper.Services;
 /// Answers the browser add-ons (runs on the UI thread). Requests:
 ///   status | pair | find {url} | get {url, entryId} | totp {url, entryId} | check / save / update {url, username, password}
 /// Every request except status/pair needs a paired add-on and an unlocked vault, and "get" (which returns
-/// the password) needs a Windows Hello fingerprint check each time.
+/// the password) needs the user's OK each time (Windows Hello on Windows, a confirmation on Linux).
 /// </summary>
-public sealed class BrowserRequestHandler
+public sealed partial class BrowserRequestHandler
 {
-    private readonly MainWindow _window;
+    private readonly IBrowserUi _window;
     private readonly VaultService _vault = VaultService.Instance;
     private bool _pairDialogOpen;
     // Entries whose login was just filled after a fingerprint check: their 2FA code can follow without a second check.
     private readonly Dictionary<string, DateTimeOffset> _recentFills = new();
     private static readonly TimeSpan TotpGrace = TimeSpan.FromMinutes(5);
 
-    public BrowserRequestHandler(MainWindow window) => _window = window;
+    public BrowserRequestHandler(IBrowserUi ui) => _window = ui;
 
     public async Task<JsonObject> HandleAsync(JsonObject request)
     {
@@ -73,11 +71,8 @@ public sealed class BrowserRequestHandler
                 var entry = _vault.FindEntriesForUrl(page).FirstOrDefault(e => e.Id == entryId);
                 if (entry is null) return Fail("no_match", "No saved login matches this site.");
 
-                if (!await WindowsHello.IsAvailableAsync())
-                    return Fail("hello_unavailable", "Windows Hello (fingerprint) isn't available on this PC.");
                 var who = string.IsNullOrEmpty(entry.Data.Username) ? entry.Title : entry.Data.Username;
-                if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: sign in to {page.Host} as {who}"))
-                    return Fail("verify_failed", "The fingerprint check was cancelled.");
+                if (await Verify($"VaultKeeper: sign in to {page.Host} as {who}") is { } refused) return refused;
                 if (!_vault.IsUnlocked) return Fail("locked", "VaultKeeper locked while waiting.");
 
                 _window.MarkActivity();
@@ -100,10 +95,7 @@ public sealed class BrowserRequestHandler
                 bool recent = _recentFills.TryGetValue(entry.Id, out var when) && DateTimeOffset.UtcNow - when < TotpGrace;
                 if (!recent)
                 {
-                    if (!await WindowsHello.IsAvailableAsync())
-                        return Fail("hello_unavailable", "Windows Hello (fingerprint) isn't available on this PC.");
-                    if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: 2FA code for {page.Host}"))
-                        return Fail("verify_failed", "The fingerprint check was cancelled.");
+                    if (await Verify($"VaultKeeper: 2FA code for {page.Host}") is { } refused) return refused;
                     if (!_vault.IsUnlocked) return Fail("locked", "VaultKeeper locked while waiting.");
                 }
                 _recentFills.Remove(entry.Id); // one code per fingerprint
@@ -147,10 +139,7 @@ public sealed class BrowserRequestHandler
                 var entryId = request["entryId"]?.GetValue<string>();
                 var entry = _vault.FindEntriesForUrl(page).FirstOrDefault(e => e.Id == entryId);
                 if (entry is null || password.Length == 0) return Fail("no_match", "That saved login wasn't found.");
-                if (!await WindowsHello.IsAvailableAsync())
-                    return Fail("hello_unavailable", "Windows Hello (fingerprint) isn't available on this PC.");
-                if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: update the saved password for {entry.Title}"))
-                    return Fail("verify_failed", "The fingerprint check was cancelled, so nothing was changed.");
+                if (await Verify($"VaultKeeper: update the saved password for {entry.Title}", " Nothing was changed.") is { } refused) return refused;
                 if (!_vault.IsUnlocked) return Fail("locked", "VaultKeeper locked while waiting.");
                 _vault.UpdateBrowserLogin(entry, username, password);
                 _window.NotifyExternalChange($"Updated the password for {entry.Title} from your browser.");
@@ -187,9 +176,8 @@ public sealed class BrowserRequestHandler
         if (all.Any(e => Passkeys.Of(e.Data) is { } p && exclude.Contains(p.CredentialId)))
             return DomError("InvalidStateError", "A passkey for this account is already saved in VaultKeeper.");
 
-        if (!await WindowsHello.IsAvailableAsync()) return Fallback();
-        if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: save a passkey for {rpId}" + (username.Length > 0 ? $" ({username})" : "")))
-            return Fallback(); // cancelled: let the browser offer its own options
+        if (await _window.VerifyUserAsync($"VaultKeeper: save a passkey for {rpId}" + (username.Length > 0 ? $" ({username})" : "")) != UserCheck.Passed)
+            return Fallback(); // cancelled or unavailable: let the browser offer its own options
         if (!_vault.IsUnlocked) return Fallback();
 
         var created = Passkeys.Create(page, rpId, userHandle, username, challenge);
@@ -253,10 +241,12 @@ public sealed class BrowserRequestHandler
             chosen = matches.First(m => m.Entry.Id == pick.Id);
         }
 
-        if (!await WindowsHello.IsAvailableAsync()) return Fallback();
         var who = chosen.Key!.Username.Length > 0 ? chosen.Key.Username : chosen.Entry.Title;
-        if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: sign in to {rpId} as {who} with a passkey"))
-            return DomError("NotAllowedError", "The fingerprint check was cancelled.");
+        switch (await _window.VerifyUserAsync($"VaultKeeper: sign in to {rpId} as {who} with a passkey"))
+        {
+            case UserCheck.Unavailable: return Fallback();
+            case UserCheck.Cancelled: return DomError("NotAllowedError", _window.CancelledMessage);
+        }
         if (!_vault.IsUnlocked) return DomError("NotAllowedError", "VaultKeeper locked while waiting.");
 
         var assertion = Passkeys.Sign(chosen.Key, page, challenge);
@@ -271,30 +261,8 @@ public sealed class BrowserRequestHandler
         });
     }
 
-    private async Task<VaultEntry?> ChoosePasskeyAsync(string rpId, List<VaultEntry> entries)
-    {
-        if (_window.Content?.XamlRoot is not XamlRoot root) return null;
-        _window.Activate();
-        var list = new ListView { ItemsSource = entries, SelectedIndex = 0, SelectionMode = ListViewSelectionMode.Single };
-        list.DisplayMemberPath = nameof(VaultEntry.Subtitle);
-        var dialog = new ContentDialog
-        {
-            Title = $"Choose a passkey for {rpId}",
-            Content = list,
-            PrimaryButtonText = "Sign in",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = root,
-        };
-        try
-        {
-            return await dialog.ShowAsync() == ContentDialogResult.Primary ? list.SelectedItem as VaultEntry : null;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
+    private Task<VaultEntry?> ChoosePasskeyAsync(string rpId, List<VaultEntry> entries) =>
+        _window.ChoosePasskeyAsync(rpId, entries);
 
     private static (string Username, string Password) ReadLogin(JsonObject request)
     {
@@ -309,40 +277,50 @@ public sealed class BrowserRequestHandler
     {
         if (!VaultService.IsValidClientKey(clientKey)) return Fail("bad_request", "Invalid add-on key.");
         if (_vault.IsBrowserClientPaired(clientKey)) return Ok(new JsonObject { ["paired"] = true });
-        if (_pairDialogOpen || _window.Content?.XamlRoot is not XamlRoot root)
-            return Fail("busy", "VaultKeeper is already asking about a connection. Check its window.");
+        if (_pairDialogOpen) return Fail("busy", "VaultKeeper is already asking about a connection. Check its window.");
 
         _pairDialogOpen = true;
         try
         {
-            _window.Activate();
-            var dialog = new ContentDialog
-            {
-                Title = "Connect a browser to VaultKeeper?",
-                Content = new TextBlock
-                {
-                    TextWrapping = TextWrapping.Wrap,
-                    Text = "The VaultKeeper add-on in your browser (Firefox, Chrome or Edge) wants to fill in your saved logins.\n\n" +
-                           $"Check that the browser shows the same code:   {VaultService.PairingCode(clientKey!)}\n\n" +
-                           "Every auto-login still asks for your fingerprint. Only connect if you just clicked Connect in the browser.",
-                },
-                PrimaryButtonText = "Connect",
-                CloseButtonText = "Don't connect",
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = root,
-            };
-            var result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary) return Fail("denied", "The connection wasn't approved in VaultKeeper.");
+            bool? approved = await _window.ConfirmPairingAsync(VaultService.PairingCode(clientKey!));
+            if (approved is null) return Fail("busy", "Close the open dialog in VaultKeeper, then click Connect again.");
+            if (approved != true) return Fail("denied", "The connection wasn't approved in VaultKeeper.");
             _vault.PairBrowserClient(clientKey!);
             return Ok(new JsonObject { ["paired"] = true });
-        }
-        catch (Exception)
-        {
-            return Fail("busy", "Close the open dialog in VaultKeeper, then click Connect again.");
         }
         finally
         {
             _pairDialogOpen = false;
         }
     }
+
+    /// <summary>Asks the user; returns the error reply to send, or null when they approved.</summary>
+    private async Task<JsonObject?> Verify(string reason, string cancelledSuffix = "")
+    {
+        switch (await _window.VerifyUserAsync(reason))
+        {
+            case UserCheck.Passed:
+                return _vault.IsUnlocked ? null : Fail("locked", "VaultKeeper locked while waiting.");
+            case UserCheck.Unavailable:
+                return Fail("hello_unavailable", _window.UnavailableMessage);
+            default:
+                return Fail("verify_failed", _window.CancelledMessage + cancelledSuffix);
+        }
+    }
+}
+
+public enum UserCheck { Passed, Cancelled, Unavailable }
+
+/// <summary>What the browser request handler needs from the app's window.</summary>
+public interface IBrowserUi
+{
+    /// <summary>Windows Hello on Windows; a confirmation (or fingerprint) on Linux.</summary>
+    Task<UserCheck> VerifyUserAsync(string reason);
+    string UnavailableMessage { get; }
+    string CancelledMessage { get; }
+    /// <summary>Asks whether to connect a browser add-on that shows <paramref name="code"/>. Null if a dialog is in the way.</summary>
+    Task<bool?> ConfirmPairingAsync(string code);
+    Task<VaultEntry?> ChoosePasskeyAsync(string rpId, List<VaultEntry> entries);
+    void MarkActivity();
+    void NotifyExternalChange(string message);
 }

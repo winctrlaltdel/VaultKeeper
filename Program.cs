@@ -20,7 +20,7 @@ public static class Program
         if (NativeMessagingHost.IsNativeMessagingLaunch(args))
         {
             CrashLog.Install("browser relay");
-            try { return NativeMessagingHost.Run(); }
+            try { return NativeMessagingHost.Run(WindowsHello.AllowFocusHandoff); }
             catch (Exception ex) { CrashLog.Write(ex, "browser relay", fatal: true); return 1; }
         }
 

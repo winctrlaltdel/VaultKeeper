@@ -12,12 +12,16 @@ public static class AppInfo
     public static string ReleasesUrl => RepoUrl + "/releases";
     public static string IssuesUrl => RepoUrl + "/issues";
 
+    // The app's own assembly (VaultKeeper.exe on Windows, vaultkeeper on Linux). On Linux this class lives in the
+    // shared core library, whose version isn't the app's.
+    private static Assembly AppAssembly => Assembly.GetEntryAssembly() ?? typeof(AppInfo).Assembly;
+
     /// <summary>Release label, e.g. "b1.2" (InformationalVersion in the project file).</summary>
     public static string Label { get; } =
-        typeof(AppInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
+        AppAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
 
     /// <summary>Four-part file version, e.g. 1.2.0.0.</summary>
-    public static Version FileVersion { get; } = typeof(AppInfo).Assembly.GetName().Version ?? new Version(0, 0);
+    public static Version FileVersion { get; } = AppAssembly.GetName().Version ?? new Version(0, 0);
 
     /// <summary>
     /// Parses "b1.2", "v1.3.0", "1.3" or "1.3.0-beta". Returns null if it isn't a version. The "b1.x" betas

@@ -174,7 +174,7 @@ public sealed partial class VaultService
             var wrapped = CryptoService.Encrypt(kek, vaultKey, CryptoService.Aad("vault-key"));
             // DPAPI ties the file to this Windows account: a copied vault.db is useless elsewhere,
             // which is what makes a short PIN reasonable against offline guessing.
-            var protectedBlob = ProtectedData.Protect(wrapped, DpapiEntropy, DataProtectionScope.CurrentUser);
+            var protectedBlob = KeyProtector.Protect(wrapped, DpapiEntropy);
             CryptographicOperations.ZeroMemory(wrapped);
             return new KeyRecord(salt, iterations, protectedBlob);
         }
@@ -205,7 +205,7 @@ public sealed partial class VaultService
         byte[] wrapped;
         try
         {
-            wrapped = ProtectedData.Unprotect(protectedKey, DpapiEntropy, DataProtectionScope.CurrentUser);
+            wrapped = KeyProtector.Unprotect(protectedKey, DpapiEntropy);
         }
         catch (CryptographicException)
         {
