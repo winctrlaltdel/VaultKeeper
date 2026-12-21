@@ -2,6 +2,17 @@
 
 All notable changes to VaultKeeper.
 
+## v1.1-beta1 — Linux (unreleased)
+
+- **VaultKeeper for Linux.** A native Linux app (Avalonia) for Arch and other distributions, with the same vault,
+  cloud sync, shared folders, backups, import and export, 2FA codes, password health, SSH agent, YubiKey and browser
+  auto-login as on Windows. Vaults synced from Windows open on Linux and the other way round.
+  Install with the Arch PKGBUILD or `packaging/linux/install.sh`; see [docs/LINUX.md](docs/LINUX.md).
+- On Linux the computer's key lives in GNOME Keyring or KWallet (or a private file without one), browser fills ask
+  for an OK in VaultKeeper's window, and copied passwords are kept out of KDE's clipboard history.
+- **Under the hood.** The vault engine is now a shared library used by both apps and by the tests. The Windows app
+  works as before.
+
 ## v1.0 — First full release (December 21, 2026)
 
 VaultKeeper 1.0 is the first release that isn't a beta. It brings together everything from the b1.x betas: an

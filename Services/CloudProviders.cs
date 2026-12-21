@@ -41,6 +41,24 @@ public static class CloudProviders
             found.Add(new CloudLocation(provider, path));
         }
 
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux: the folders the usual sync clients create (Dropbox, Nextcloud, ownCloud, the "onedrive"
+            // client, Insync/rclone mounts, MEGA, pCloud, Syncthing).
+            foreach (var path in DropboxFolders(Path.Combine(home, ".dropbox", "info.json"))) Add("Dropbox", path);
+            Add("Dropbox", Path.Combine(home, "Dropbox"));
+            Add("Nextcloud", Path.Combine(home, "Nextcloud"));
+            Add("ownCloud", Path.Combine(home, "ownCloud"));
+            Add("OneDrive", Path.Combine(home, "OneDrive"));
+            Add("Google Drive", Path.Combine(home, "Google Drive"));
+            Add("Google Drive", Path.Combine(home, "GoogleDrive"));
+            Add("Google Drive", Path.Combine(home, "gdrive"));
+            Add("MEGA", Path.Combine(home, "MEGA"));
+            Add("pCloud", Path.Combine(home, "pCloudDrive"));
+            Add("Syncthing", Path.Combine(home, "Sync"));
+            return found;
+        }
+
         // Google Drive for desktop: a virtual drive (e.g. G:\My Drive) or a mirrored folder.
         try
         {
@@ -72,9 +90,9 @@ public static class CloudProviders
         return found;
     }
 
-    private static IEnumerable<string> DropboxFolders()
+    private static IEnumerable<string> DropboxFolders(params string[] candidates)
     {
-        var candidates = new[]
+        if (candidates.Length == 0) candidates = new[]
         {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Dropbox", "info.json"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dropbox", "info.json"),

@@ -54,7 +54,7 @@ public sealed partial class VaultService
         var secret = CryptoService.RandomBytes(32);
         try
         {
-            var protectedSecret = ProtectedData.Protect(secret, BioEntropy, DataProtectionScope.CurrentUser);
+            var protectedSecret = KeyProtector.Protect(secret, BioEntropy);
             Enroll("hello-consent", secret, badge, extra: protectedSecret);
         }
         finally
@@ -98,7 +98,7 @@ public sealed partial class VaultService
         byte[] secret;
         try
         {
-            secret = ProtectedData.Unprotect(protectedSecret, BioEntropy, DataProtectionScope.CurrentUser);
+            secret = KeyProtector.Unprotect(protectedSecret, BioEntropy);
         }
         catch (CryptographicException)
         {

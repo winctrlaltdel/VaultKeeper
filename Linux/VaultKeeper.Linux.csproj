@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    VaultKeeper for Linux (Arch and other distributions). Avalonia UI on top of the shared vault engine in
+    ..\Core, so vaults, cloud sync and shared folders work the same as on Windows.
+    Build:   dotnet publish -c Release -r linux-x64 (see packaging/arch/PKGBUILD)
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>VaultKeeper.Linux</RootNamespace>
+    <AssemblyName>vaultkeeper</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>1.1.0</Version>
+    <InformationalVersion>v1.1-beta1</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>VaultKeeper</Product>
+    <Company>WinCtrlAltDel</Company>
+    <ApplicationIcon>..\Assets\VaultKeeper.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\VaultKeeper.Core.csproj" />
+    <!-- YubiKey challenge-response works on Linux too (needs the YubiKey udev rules). -->
+    <Compile Include="..\Services\YubiKeyHelper.cs" Link="Services\YubiKeyHelper.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Yubico.YubiKey" Version="1.18.2" />
+    <!-- Avalonia's build statistics: turned off, so builds (and AUR packages) don't contact Avalonia's servers. -->
+    <PackageReference Include="Avalonia.BuildServices" Version="12.0.0" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="System.Formats.Cbor" Version="10.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\Assets\eff_large_wordlist.txt" Link="Assets\eff_large_wordlist.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Assets\icon-128.png" Link="Assets\icon-128.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Assets\icon-512.png" Link="Assets\icon-512.png" CopyToOutputDirectory="PreserveNewest" />
+    <AvaloniaResource Include="..\Assets\icon-128.png" Link="Assets\icon-128.png" />
+  </ItemGroup>
+</Project>

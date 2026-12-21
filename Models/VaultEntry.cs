@@ -1,4 +1,3 @@
-using Microsoft.UI.Xaml.Media;
 using VaultKeeper.Helpers;
 
 namespace VaultKeeper.Models;
@@ -6,11 +5,9 @@ namespace VaultKeeper.Models;
 public enum ExpiryState { None, Ok, Soon, Expired }
 
 /// <summary>A decrypted entry as shown in the UI. Rebuilt from the database after every save.</summary>
-public sealed class VaultEntry
+public sealed partial class VaultEntry
 {
     public const int ExpiringSoonDays = 14;
-
-    private ImageSource? _customIconSource;
 
     public VaultEntry(string id, string? folderId, EntryData data, DateTimeOffset createdUtc, DateTimeOffset updatedUtc)
     {
@@ -42,21 +39,8 @@ public sealed class VaultEntry
     }
 
     public string IconGlyph => Data.IconGlyph;
-    public SolidColorBrush IconBrush => new(ColorUtil.Parse(Data.IconColor));
     public bool HasCustomIcon => Data.CustomIcon is { Length: > 0 };
     public bool ShowGlyph => !HasCustomIcon;
-
-    public ImageSource? CustomIconSource
-    {
-        get
-        {
-            if (_customIconSource is null && Data.CustomIcon is { Length: > 0 } bytes)
-            {
-                _customIconSource = ImageUtil.FromBytes(bytes, 72);
-            }
-            return _customIconSource;
-        }
-    }
 
     public ExpiryState ExpiryState
     {
@@ -75,8 +59,8 @@ public sealed class VaultEntry
     public bool NeedsAttention => !IsTrashed && (ExpiryState == ExpiryState.Expired || ExpiryState == ExpiryState.Soon);
     public bool ShowExpiryBadge => NeedsAttention;
     public string ExpiryBadgeText => ExpiryState == ExpiryState.Expired ? "Expired" : "Expires soon";
-    public SolidColorBrush BadgeBrush =>
-        new(ColorUtil.Parse(ExpiryState == ExpiryState.Expired ? "#C42B1C" : "#9D5D00"));
+    /// <summary>Badge color as #RRGGBB.</summary>
+    public string BadgeColor => ExpiryState == ExpiryState.Expired ? "#C42B1C" : "#9D5D00";
 
     /// <summary>
     /// Space-separated terms must all match. "#term" only matches tags; plain terms match

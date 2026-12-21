@@ -1,14 +1,8 @@
-using Microsoft.UI.Xaml.Media;
-using VaultKeeper.Helpers;
-
 namespace VaultKeeper.Models;
 
 public sealed record IconOption(string Glyph, string Name);
 
-public sealed record ColorOption(string Hex, string Name)
-{
-    public SolidColorBrush Brush => new(ColorUtil.Parse(Hex));
-}
+public sealed partial record ColorOption(string Hex, string Name);
 
 /// <summary>Built-in icons (Segoe Fluent Icons glyphs) and background colors for entries.</summary>
 public static class IconCatalog

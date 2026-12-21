@@ -1,10 +1,17 @@
 # VaultKeeper
 
-A local password manager for Windows 11, built with C#, WinUI 3 (Windows App SDK) and SQLite.
+A local password manager for Windows 11 and Linux, built with C# and SQLite: WinUI 3 on Windows, Avalonia on Linux.
 
-**Current version: v1.0** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
+**Current version: v1.0** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Linux](docs/LINUX.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
 
 ## Patch notes
+
+### Coming next: Linux (v1.1-beta1)
+
+VaultKeeper now runs on Arch Linux and other Linux desktops. The vault engine moved into a shared library
+(`Core/`), and a new Linux app (`Linux/`, built with Avalonia) uses it, so vaults, cloud sync and shared folders work
+across Windows and Linux. See [docs/LINUX.md](docs/LINUX.md) for installing (an Arch PKGBUILD and a per-user install
+script) and for what differs from Windows. The Windows app is unchanged.
 
 ### v1.0 — First full release (December 21, 2026)
 
@@ -314,6 +321,11 @@ dotnet run   -p:Platform=x64
 
 The package versions in the `.csproj` are floating (`1.8.*`, `10.0.*`), so they restore to the latest patch. Once it builds, pin them to the exact versions you got.
 
+### Linux
+
+See [docs/LINUX.md](docs/LINUX.md). In short: install the .NET 10 SDK (`sudo pacman -S dotnet-sdk-10.0` on Arch) and
+run `packaging/linux/install.sh`, or `makepkg -si` in `packaging/arch`.
+
 ## Where the data lives
 
 `%LOCALAPPDATA%\VaultKeeper\vault.db` (menu ⋯ → *Open data folder*).
@@ -365,6 +377,9 @@ Services/VaultDatabase   SQLite schema and queries (encrypted blobs only)
 Services/ClipboardService  history-excluded copy with auto-clear
 Models/                  EntryData (encrypted payload), VaultEntry (UI model), icons, etc.
 Helpers/                 colors, images, URLs, formatting, password generator
+Core/                    the shared vault engine as a library (links the portable Services and Models files)
+Linux/                   the Linux app (Avalonia): views, keyring, screen-lock watcher, browser registration
+packaging/               Arch PKGBUILD, Linux install script and menu entry
 ```
 
 ## License

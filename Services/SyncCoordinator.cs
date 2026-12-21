@@ -1,5 +1,4 @@
 using System.Globalization;
-using Microsoft.UI.Dispatching;
 
 namespace VaultKeeper.Services;
 
@@ -7,25 +6,25 @@ namespace VaultKeeper.Services;
 /// Decides when to sync: right after unlocking, a few seconds after any local change, whenever another
 /// device uploads a newer cloud copy (checked every minute), and one last push when locking.
 /// </summary>
-public sealed class SyncCoordinator
+public sealed partial class SyncCoordinator
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(60);
 
     private readonly VaultService _vault = VaultService.Instance;
-    private readonly DispatcherQueueTimer _debounceTimer;
-    private readonly DispatcherQueueTimer _pollTimer;
+    private readonly IUiTimer _debounceTimer;
+    private readonly IUiTimer _pollTimer;
     private bool _running;
     private bool _rerunRequested;
 
-    public SyncCoordinator(DispatcherQueue dispatcher)
+    public SyncCoordinator(Func<IUiTimer> createTimer)
     {
-        _debounceTimer = dispatcher.CreateTimer();
+        _debounceTimer = createTimer();
         _debounceTimer.Interval = Debounce;
         _debounceTimer.IsRepeating = false;
         _debounceTimer.Tick += async (_, _) => await SyncNowAsync();
 
-        _pollTimer = dispatcher.CreateTimer();
+        _pollTimer = createTimer();
         _pollTimer.Interval = PollInterval;
         _pollTimer.Tick += async (_, _) =>
         {

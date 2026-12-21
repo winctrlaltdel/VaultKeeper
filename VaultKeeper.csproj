@@ -43,8 +43,11 @@
     <None Update="Assets\icon-128.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\eff_large_wordlist.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- Release output and tooling aren't part of the app. -->
-    <None Remove="publish\**;dist\**;installer\**;tests\**" />
-    <Compile Remove="publish\**;dist\**;tests\**" />
+    <None Remove="publish\**;dist\**;installer\**;tests\**;Core\**;Linux\**;packaging\**" />
+    <Compile Remove="publish\**;dist\**;tests\**;Core\**;Linux\**" />
+    <Content Remove="Core\**;Linux\**" />
+    <EmbeddedResource Remove="Core\**;Linux\**" />
+    <Page Remove="Core\**;Linux\**" />
   </ItemGroup>
 
   <ItemGroup>

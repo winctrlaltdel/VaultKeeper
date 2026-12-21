@@ -33,7 +33,7 @@ public sealed class EntryGroup : List<VaultEntry>
 public enum NavKind { All, Attention, Unfiled, Folder, Trash }
 
 /// <summary>Item in the left-hand folder list: built-in views plus the user's folders.</summary>
-public sealed class FolderNavItem
+public sealed partial class FolderNavItem
 {
     public const string AllKey = "all";
 
@@ -45,9 +45,6 @@ public sealed class FolderNavItem
     public int Depth { get; init; }
     public bool IsFolder => Kind == NavKind.Folder;
     public string? Path { get; init; }
-
-    /// <summary>Left margin that shows how deep a subfolder is.</summary>
-    public Microsoft.UI.Xaml.Thickness Indent => new(Depth * 16, 0, 0, 0);
 
     public string CountText => Count.ToString(CultureInfo.CurrentCulture);
     public string Key => Kind == NavKind.Folder ? KeyFor(FolderId) : Kind.ToString().ToLowerInvariant();
