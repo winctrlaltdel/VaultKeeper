@@ -139,6 +139,8 @@ public sealed partial class VaultPage : Page
 
     private async void Firefox_Click(object sender, RoutedEventArgs e) => await AutoLoginDialogs.ShowFirefoxAsync(XamlRoot);
 
+    private async void Chromium_Click(object sender, RoutedEventArgs e) => await AutoLoginDialogs.ShowChromiumAsync(XamlRoot);
+
     private async void Health_Click(object sender, RoutedEventArgs e)
     {
         var open = await SecurityDialogs.ShowHealthAsync(XamlRoot, _entries);

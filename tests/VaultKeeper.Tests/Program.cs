@@ -261,6 +261,112 @@ Test("Password health finds weak, reused and old passwords", () =>
     Check(range["1E4C9B93F3F0682250B6CF8331B7EE68FD8"] == 3861493 && range.Count == 2, "range response parsed");
 });
 
+// ---------------------------------------------------------------- auto-type, passkeys, SSH keys
+
+Test("Auto-type sequences and window matching", () =>
+{
+    var d = new EntryData { Title = "GitHub", Username = "me", Password = "p{w}", Url = "https://github.com/login" };
+    var steps = AutoTypeSequence.Parse(AutoTypeSequence.SequenceFor(d), d);
+    Check(steps.Count == 4 && steps[0] is TypeText { Text: "me" } && steps[1] is PressKey { Name: "Tab" }
+          && steps[2] is TypeText { Text: "p{w}" } && steps[3] is PressKey { Name: "Enter" }, "default sequence");
+    d.Fields.Add(new CustomField("Auto-Type", "{USERNAME}{ENTER}{DELAY 300}{PASSWORD}{TAB 2}{{}x{}}", false));
+    steps = AutoTypeSequence.Parse(AutoTypeSequence.SequenceFor(d), d);
+    Check(steps.OfType<Pause>().Single().Milliseconds == 300 && steps.OfType<PressKey>().Count(k => k.Name == "Tab") == 2, "custom sequence");
+    Check(steps[^1] is TypeText { Text: "{x}" }, "literal braces");
+    var threw = false;
+    try { AutoTypeSequence.Parse("{NOPE}", d); } catch (FormatException) { threw = true; }
+    Check(threw, "unknown placeholder rejected");
+    Check(AutoTypeSequence.MatchesWindow(d, "Sign in to GitHub · GitHub - Mozilla Firefox"), "title match");
+    var bank = new EntryData { Title = "My bank", Url = "https://secure.examplebank.co.uk" };
+    Check(AutoTypeSequence.SiteName(bank.Url) == "examplebank", "site name, co.uk: " + AutoTypeSequence.SiteName(bank.Url));
+    Check(AutoTypeSequence.MatchesWindow(bank, "ExampleBank online banking"), "site-name match");
+    Check(!AutoTypeSequence.MatchesWindow(bank, "Notepad"), "no match");
+    var rdp = new EntryData { Title = "server", Fields = { new CustomField("Auto-Type Window", "*Remote Desktop*", false) } };
+    Check(AutoTypeSequence.MatchesWindow(rdp, "srv01 - Remote Desktop Connection") && !AutoTypeSequence.MatchesWindow(rdp, "server notes"), "wildcard window");
+});
+
+Test("Passkeys: create, sign and verify", () =>
+{
+    var page = new Uri("https://login.example.com/signin");
+    Check(Passkeys.IsValidRpId(page, "example.com") && Passkeys.IsValidRpId(page, "login.example.com"), "rp id allowed");
+    Check(!Passkeys.IsValidRpId(page, "other.com") && !Passkeys.IsValidRpId(page, "com"), "foreign rp id refused");
+    Check(!Passkeys.IsValidRpId(new Uri("http://example.com"), "example.com"), "http refused");
+    Check(!Passkeys.IsValidRpId(new Uri("https://a.example.co.uk"), "co.uk"), "public suffix refused");
+    var challenge = Passkeys.B64Url(new byte[] { 1, 2, 3, 4, 5 });
+    var created = Passkeys.Create(page, "example.com", Passkeys.B64Url(new byte[] { 9, 9 }), "alice", challenge);
+    var attestation = new System.Formats.Cbor.CborReader(created.AttestationObject);
+    Check(attestation.ReadStartMap() == 3, "attestation map");
+    var client = System.Text.Json.Nodes.JsonNode.Parse(created.ClientData)!;
+    Check((string?)client["type"] == "webauthn.create" && (string?)client["origin"] == "https://login.example.com" && (string?)client["challenge"] == challenge, "client data");
+    Check(created.AuthenticatorData[32] == 0x5D, "flags UP UV BE BS AT");
+    var data = new EntryData();
+    Passkeys.Store(data, created.Passkey);
+    var stored = Passkeys.Of(data)!;
+    Check(stored.RpId == "example.com" && stored.Username == "alice", "stored in KPEX fields");
+    var a = Passkeys.Sign(stored, page, challenge);
+    using var pub = System.Security.Cryptography.ECDsa.Create();
+    pub.ImportSubjectPublicKeyInfo(created.PublicKeySpki, out _);
+    var signed = a.AuthenticatorData.Concat(System.Security.Cryptography.SHA256.HashData(a.ClientData)).ToArray();
+    Check(pub.VerifyData(signed, a.Signature, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence), "assertion signature verifies");
+    Check(Passkeys.FromB64Url(Passkeys.B64Url(new byte[] { 251, 255, 0 })).SequenceEqual(new byte[] { 251, 255, 0 }), "base64url round trip");
+});
+
+Test("SSH keys: OpenSSH ed25519, PEM RSA and ECDSA", () =>
+{
+    var ed = SshAgent.Parse("""
+-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACB26MqNFeZE4MWC/1k/VYpyuC29MBH24KqHzqjeuKImwwAAAJi5tP/8ubT/
+/AAAAAtzc2gtZWQyNTUxOQAAACB26MqNFeZE4MWC/1k/VYpyuC29MBH24KqHzqjeuKImww
+AAAEB/hzQJpRWOIUjIqeyJftMs9EISpXZxNBFivE5CYeO7zXboyo0V5kTgxYL/WT9VinK4
+Lb0wEfbgqofOqN64oibDAAAAEHRlc3RAdmF1bHRrZWVwZXIBAgMEBQ==
+-----END OPENSSH PRIVATE KEY-----
+""", "fallback");
+    Check(ed.Type == "ssh-ed25519" && ed.Comment == "test@vaultkeeper", "ed25519 parsed");
+    Check(ed.Fingerprint == "SHA256:w+PoT4NJga9HItVzXlghe/gLfb24ARAOtESNJ0yBtbY", "ed25519 fingerprint " + ed.Fingerprint);
+    var squashed = SshAgent.Parse("""
+-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACB26MqNFeZE4MWC/1k/VYpyuC29MBH24KqHzqjeuKImwwAAAJi5tP/8ubT/
+/AAAAAtzc2gtZWQyNTUxOQAAACB26MqNFeZE4MWC/1k/VYpyuC29MBH24KqHzqjeuKImww
+AAAEB/hzQJpRWOIUjIqeyJftMs9EISpXZxNBFivE5CYeO7zXboyo0V5kTgxYL/WT9VinK4
+Lb0wEfbgqofOqN64oibDAAAAEHRlc3RAdmF1bHRrZWVwZXIBAgMEBQ==
+-----END OPENSSH PRIVATE KEY-----
+""".Replace("\n", " "), "x");
+    Check(squashed.Fingerprint == ed.Fingerprint, "pasted on one line still works");
+    var rsa = SshAgent.Parse("""
+-----BEGIN RSA PRIVATE KEY-----
+MIICWwIBAAKBgQDNkJv3ZwPGVPWPYVWxZcIyxKI6Ti5rjQhhlCL0T1sk9n0LI9Lm
+38kzCOHtSwSIHjdnyGEGAXsF/fmS06nVeMflyra4OgWo0bnoxPf1c0mo2AXfNw4F
+iuSlLR9bO32aTZfck6bjsDV9vz7OC9XmDrLbcZfKsMOlporeOQbsUBo6YwIDAQAB
+AoGAcqmTFfE0PdDuGEgm0Ij+RetAwl0Rr5Q/dI544OXS5U9IeIpG/dkeFYWC4CXU
+JUkVhqJS3FK/GJyONcQzG4v/k8EMVIOOqgRPlPhS0VQin9YzKjB1HrMHvdeONW+T
+ADqw3vYjRybOepjF6SoJhsPRBgT8RLDfrZxskafpqs3B/IECQQD6vqL8fN+fAUJk
+cCDXTUvgP/QMAtSFKw8piN7calsuFYU3+Vpusn+tKl32faNnuKPNmywMH32EzmSv
+onrZbB9TAkEA0d+PyvjEIppxtywxOUXBGrX6KDgoB45/adSjGWgfrpX3SNaXqtpL
+o/1mBwo2vOJWorXSdP2Uwsn2Pe7qJHzmsQJAWC6DE1i3LCw9NSVZ513/uTXElhTI
+uKyUAH9qIQomVuaqmyzOaO/NhxDHStCUjv2YXc6chwbsFbCgKERz/9LOkQJAAWpa
+k+ndmMYl4jBgHJzF0qJLj53hVzu0zEfs2a0EGa9VPZ6E41gZjn+VApMlD10PbIWB
+Z9yV9kJacMx9s8VL4QJASzSIGOm4+VZWaBC+A+KzV2TLrMj2zBoYqNu6+dkdjFfD
+4lOrZW7ViH4UKYSRADfKKnmpjeXctesyvohPPz2uRw==
+-----END RSA PRIVATE KEY-----
+""", "rsa");
+    Check(rsa.Type == "ssh-rsa" && rsa.Fingerprint == "SHA256:19U/oOXok4ou851r27/jCsK0L/4z14qeK2pMkUKy4YA", "RSA PEM fingerprint " + rsa.Fingerprint);
+    var ec = SshAgent.Parse("""
+-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
+1zaGEyLW5pc3RwMjU2AAAACG5pc3RwMjU2AAAAQQQeaXbMoGNEc16F6HkOEe5DYuOCRgw6
+QmOCge2P2Hwgg0muuSCMqJPuZGg8qEtkTzZD46fK8Q+2zVmmIVYDe+qHAAAAoOySOnfskj
+p3AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBB5pdsygY0RzXoXo
+eQ4R7kNi44JGDDpCY4KB7Y/YfCCDSa65IIyok+5kaDyoS2RPNkPjp8rxD7bNWaYhVgN76o
+cAAAAhAJpBLhoBf0W1yZaB/qlKxksLJHs/Y3x9Xx2xwG/XxbbiAAAAAmVjAQIDBAU=
+-----END OPENSSH PRIVATE KEY-----
+""", "x");
+    Check(ec.Type == "ecdsa-sha2-nistp256" && ec.Fingerprint == "SHA256:1fp0D6IMvhNOaOTLrk0lDCldMnizxvlaNVEOhg+RzVc", "ECDSA fingerprint " + ec.Fingerprint);
+    var note = new EntryData { Title = "srv", Fields = { new CustomField("Private key", "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACB26MqNFeZE4MWC/1k/VYpyuC29MBH24KqHzqjeuKImwwAAAJi5tP/8ubT/\n/AAAAAtzc2gtZWQyNTUxOQAAACB26MqNFeZE4MWC/1k/VYpyuC29MBH24KqHzqjeuKImww\nAAAEB/hzQJpRWOIUjIqeyJftMs9EISpXZxNBFivE5CYeO7zXboyo0V5kTgxYL/WT9VinK4\nLb0wEfbgqofOqN64oibDAAAAEHRlc3RAdmF1bHRrZWVwZXIBAgMEBQ==\n-----END OPENSSH PRIVATE KEY-----".Replace("|", "\n"), true) } };
+    Check(SshAgent.HasKey(note), "found in a custom field");
+});
+
 try { Directory.Delete(dir, true); } catch { }
 Console.WriteLine($"\n{passed} checks passed, {failures} failed.");
 return failures;

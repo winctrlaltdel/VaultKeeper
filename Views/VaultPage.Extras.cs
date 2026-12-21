@@ -167,7 +167,8 @@ public sealed partial class VaultPage
     {
         StopTotpTimer();
         FieldsView.Children.Clear();
-        FieldsView.Visibility = Vis(data.Fields.Count > 0);
+        FieldsView.Visibility = Vis(data.Fields.Count > 0 || SshAgent.HasKey(data));
+        if (SshAgent.HasKey(data)) FieldsView.Children.Add(BuildSshRow(data));
         if (data.Fields.Count == 0) return;
         FieldsView.Children.Add(new TextBlock { Text = "Custom fields", Style = Res("CaptionTextBlockStyle"), Opacity = 0.7 });
 
@@ -271,6 +272,53 @@ public sealed partial class VaultPage
     }
 
     private void StopTotpTimer() => _totpTimer?.Stop();
+
+    // ---------------------------------------------------------------- SSH agent
+
+    private UIElement BuildSshRow(EntryData data)
+    {
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8) };
+        panel.Children.Add(new TextBlock { Text = "SSH key", Style = Res("CaptionTextBlockStyle"), Opacity = 0.7 });
+        SshKey? key = null;
+        string? problem = null;
+        try { key = SshAgent.FromEntry(data); }
+        catch (FormatException ex) { problem = ex.Message; }
+        if (key is null)
+        {
+            panel.Children.Add(new TextBlock { Text = problem ?? "No usable private key found.", TextWrapping = TextWrapping.Wrap });
+            return Card(panel);
+        }
+        panel.Children.Add(new TextBlock { Text = $"{key.Type}  ·  {key.Fingerprint}", TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas"), IsTextSelectionEnabled = true });
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Style = Res("CaptionTextBlockStyle"), Opacity = 0.8 };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var toggle = new Button();
+        void Refresh()
+        {
+            bool added = SshAgent.IsAdded(key);
+            toggle.Content = added ? "Remove from SSH agent" : "Add to SSH agent";
+            status.Text = added
+                ? "In the SSH agent: ssh and git can use it. It's removed when VaultKeeper locks."
+                : data.Tags.Contains(SshAgent.AutoLoadTag, StringComparer.OrdinalIgnoreCase)
+                    ? "Added automatically when the vault unlocks (tag #ssh-agent)."
+                    : "Tip: tag the entry #ssh-agent to add it whenever the vault unlocks.";
+        }
+        toggle.Click += async (_, _) =>
+        {
+            toggle.IsEnabled = false;
+            if (SshAgent.IsAdded(key)) await SshAgent.RemoveAsync(key);
+            else if (await SshAgent.AddAsync(key, data.Title, TimeSpan.FromHours(12)) is { } error) ShowToast(error, InfoBarSeverity.Warning);
+            toggle.IsEnabled = true;
+            Refresh();
+        };
+        var copyPublic = new Button { Content = "Copy public key" };
+        copyPublic.Click += (_, _) => { ClipboardService.Copy(key.PublicKeyLine); ShowToast("Public key copied."); };
+        buttons.Children.Add(toggle);
+        buttons.Children.Add(copyPublic);
+        panel.Children.Add(buttons);
+        panel.Children.Add(status);
+        Refresh();
+        return Card(panel);
+    }
 
     // ---------------------------------------------------------------- attachments
 

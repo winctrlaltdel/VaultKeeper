@@ -39,6 +39,8 @@ public sealed partial class MainWindow : Window
         _browserBridge = new BrowserBridgeServer(DispatcherQueue, browserHandler.HandleAsync);
         _browserBridge.Start();
         FirefoxRegistration.RefreshIfRegistered();
+        ChromiumRegistration.RefreshIfRegistered();
+        StartAutoType();
 
         Title = $"VaultKeeper {AppVersion}";
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 840));
@@ -75,6 +77,7 @@ public sealed partial class MainWindow : Window
             _browserBridge.Stop();
             VaultService.Instance.AutoBackupIfDue();
             VaultService.Instance.Lock();
+            SshAgent.RemoveAll();
             Views.SecurityDialogs.CleanUpTempFiles();
         };
 
@@ -112,11 +115,37 @@ public sealed partial class MainWindow : Window
         RootFrame.Navigate(typeof(VaultPage));
         RootFrame.BackStack.Clear();
         Sync.OnUnlocked();
+        _ = LoadTaggedSshKeysAsync();
+    }
+
+    /// <summary>Adds the SSH keys of entries tagged #ssh-agent to Windows' SSH agent.</summary>
+    private async Task LoadTaggedSshKeysAsync()
+    {
+        var tagged = VaultService.Instance.GetEntries()
+            .Where(e => !e.IsTrashed && e.Data.Tags.Contains(SshAgent.AutoLoadTag, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (tagged.Count == 0) return;
+        if (!SshAgent.IsAgentRunning)
+        {
+            NotifyExternalChange("SSH keys weren't loaded. " + SshAgent.AgentMissingMessage);
+            return;
+        }
+        int added = 0;
+        foreach (var e in tagged)
+        {
+            try
+            {
+                if (SshAgent.FromEntry(e.Data) is { } key && await SshAgent.AddAsync(key, e.Title, TimeSpan.FromHours(12)) is null) added++;
+            }
+            catch (Exception) { /* reported when the entry is opened */ }
+        }
+        if (added > 0) NotifyExternalChange($"Added {added} SSH key{(added == 1 ? "" : "s")} to the SSH agent.");
     }
 
     public void LockVault()
     {
         CloseOpenPopups();
+        SshAgent.RemoveAll();
         _ = ClipboardService.ClearIfOursAsync();
         Sync.OnLocking();
         VaultService.Instance.AutoBackupIfDue();

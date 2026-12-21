@@ -2,6 +2,25 @@
 // Talks to the VaultKeeper desktop app through Firefox native messaging. The page itself never
 // decides which login is used: the site address always comes from the tab, as Firefox reports it.
 "use strict";
+globalThis.browser ??= globalThis.chrome; // Chrome and Edge
+const action = browser.browserAction || browser.action;
+
+// Chrome stops the background worker when idle, losing in-memory state. Small, non-secret state
+// (quiet periods, the pending 2FA step) is mirrored to session storage, which lasts until the browser closes.
+const session = browser.storage.session || null;
+function persistedMap(name) {
+  const map = new Map();
+  const ready = session
+    ? session.get(name).then(v => { for (const [k, val] of Object.entries((v && v[name]) || {})) if (!map.has(k)) map.set(k, val); }, () => {})
+    : Promise.resolve();
+  const save = () => { if (session) session.set({ [name]: Object.fromEntries(map) }).catch(() => {}); };
+  return {
+    ready,
+    get: k => map.get(String(k)),
+    set: (k, v) => { map.set(String(k), v); save(); },
+    delete: k => { map.delete(String(k)); save(); },
+  };
+}
 
 const HOST = "com.vaultkeeper.bridge";
 const CACHE_MS = 90 * 1000; // lets a two-step login (email page, then password page) reuse one fingerprint
@@ -11,7 +30,7 @@ const filled = new Map();   // tabId -> { host, creds, until }
 // search) or a hidden login popup. Stay quiet on that site for a while instead of prompting again.
 const QUIET_AFTER_LOGIN_MS = 10 * 60 * 1000;
 const QUIET_AFTER_CANCEL_MS = 2 * 60 * 1000;
-const quiet = new Map();    // site key (e.g. "bambulab.com") -> until
+const quiet = persistedMap("quiet"); // site key (e.g. "bambulab.com") -> until
 
 function siteKey(url) {
   const host = hostOf(url).replace(/:\d+$/, "").toLowerCase();
@@ -61,9 +80,9 @@ function hostOf(url) {
 }
 
 function setBadge(tabId, text, title) {
-  browser.browserAction.setBadgeText({ tabId, text });
-  browser.browserAction.setBadgeBackgroundColor({ tabId, color: text === "!" ? "#C42B1C" : "#0067C0" });
-  if (title) browser.browserAction.setTitle({ tabId, title });
+  action.setBadgeText({ tabId, text });
+  action.setBadgeBackgroundColor({ tabId, color: text === "!" ? "#C42B1C" : "#0067C0" });
+  if (title) action.setTitle({ tabId, title });
 }
 
 async function handleLoginPage(tab, stage) {
@@ -102,10 +121,26 @@ async function fillEntry(tab, entryId) {
   return { fill: creds };
 }
 
+// ---- passkeys ----
+
+async function handlePasskey(tab, kind, payload) {
+  const allowed = ["rpId", "challenge", "userId", "userName", "exclude", "allow"];
+  const request = { action: kind === "create" ? "passkey-create" : "passkey-get", url: tab.url };
+  for (const k of allowed) if (k in payload) request[k] = payload[k];
+  const res = await native(request);
+  if (!res.ok) return { fallback: true }; // not connected, locked, not running: use the browser's own passkeys
+  if (res.fallback) return { fallback: true };
+  if (res.error) return { error: res.error, message: res.message };
+  const { ok, ...result } = res;
+  if (kind === "create") quiet.set(siteKey(tab.url), Date.now() + QUIET_AFTER_LOGIN_MS);
+  if (kind === "get") quiet.set(siteKey(tab.url), Date.now() + QUIET_AFTER_LOGIN_MS);
+  return result;
+}
+
 // ---- 2FA codes after signing in ----
 
 const TOTP_WINDOW_MS = 5 * 60 * 1000;
-const totpNext = new Map(); // tabId -> { site, entryId, until }: login just filled, its 2FA page may follow
+const totpNext = persistedMap("totpNext"); // tabId -> { site, entryId, until }: login just filled, its 2FA page may follow
 
 async function handleOtpPage(tab, stage) {
   const next = totpNext.get(tab.id);
@@ -208,12 +243,22 @@ browser.tabs.onRemoved.addListener(tabId => {
   rememberedUser.delete(tabId);
 });
 
-browser.runtime.onMessage.addListener(async (msg, sender) => {
+// sendResponse + "return true" works in Firefox, Chrome and Edge (Chrome ignores returned promises).
+browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  Promise.all([quiet.ready, totpNext.ready])
+    .then(() => handleMessage(msg, sender))
+    .then(sendResponse, e => sendResponse({ ok: false, message: String(e && e.message || e) }));
+  return true;
+});
+
+async function handleMessage(msg, sender) {
   switch (msg && msg.type) {
     case "login-page":
       return sender.tab ? handleLoginPage(sender.tab, msg.stage) : undefined;
     case "choose":
       return sender.tab ? fillEntry(sender.tab, msg.entryId) : undefined;
+    case "passkey":
+      return sender.tab && sender.frameId === 0 ? handlePasskey(sender.tab, msg.kind, msg.payload || {}) : { fallback: true };
     case "otp-page":
       return sender.tab ? handleOtpPage(sender.tab, msg.stage) : undefined;
     case "forget": // the password was filled: login done
@@ -258,4 +303,4 @@ browser.runtime.onMessage.addListener(async (msg, sender) => {
     }
   }
   return undefined;
-});
+}

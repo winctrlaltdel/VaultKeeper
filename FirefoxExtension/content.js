@@ -1,6 +1,7 @@
 // VaultKeeper Auto-Login: content script. Finds login fields, asks the background script for the
 // login (which triggers the fingerprint prompt in VaultKeeper), fills it in and submits.
 "use strict";
+globalThis.browser ??= globalThis.chrome; // Chrome and Edge
 (() => {
   let busy = false;
   let stopped = false;       // no matching login / error: don't keep asking on this page
@@ -311,18 +312,31 @@
     root.appendChild(box);
   }
 
-  browser.runtime.onMessage.addListener(msg => {
+  // sendResponse + "return true" works in Firefox, Chrome and Edge (Chrome ignores returned promises).
+  browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === "offer-save" && msg.offer) {
       showOffer(msg.offer);
-      return undefined;
+      return false;
     }
     if (msg && msg.type === "fill-now") {
       stopped = false;
       passwordFilled = false;
       otpFilled = false;
-      return attempt("manual");
+      attempt("manual").then(sendResponse, () => sendResponse({ ok: false }));
+      return true;
     }
-    return undefined;
+    return false;
+  });
+
+  // ---- passkeys: relay requests from page.js (which runs in the page) to VaultKeeper ----
+
+  window.addEventListener("message", e => {
+    const d = e.data;
+    if (e.source !== window || !d || d.channel !== "vaultkeeper-passkey" || d.dir !== "to-ext") return;
+    if (d.kind !== "create" && d.kind !== "get") return;
+    browser.runtime.sendMessage({ type: "passkey", kind: d.kind, payload: d.payload })
+      .then(result => result, () => ({ fallback: true }))
+      .then(result => window.postMessage({ channel: "vaultkeeper-passkey", dir: "to-page", id: d.id, result: result || { fallback: true } }, location.origin));
   });
 
   // A login submitted on the previous page may be waiting for an answer.

@@ -104,6 +104,11 @@
                                     <FontIcon Glyph="&#xE928;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Chrome and Edge auto-login…" Click="Chromium_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE774;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Firefox auto-login…" Click="Firefox_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE774;" />

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using VaultKeeper.Models;
 using static VaultKeeper.Services.BrowserBridge;
 
 namespace VaultKeeper.Services;
@@ -155,8 +156,143 @@ public sealed class BrowserRequestHandler
                 _window.NotifyExternalChange($"Updated the password for {entry.Title} from Firefox.");
                 return Ok(new JsonObject { ["message"] = $"Updated the password for \"{entry.Title}\"." });
             }
+            case "passkey-create":
+                return await PasskeyCreateAsync(page, request);
+            case "passkey-get":
+                return await PasskeyGetAsync(page, request);
             default:
                 return Fail("bad_request", "Unknown request.");
+        }
+    }
+
+    // ------------------------------------------------------------------ passkeys
+
+    // "fallback" tells the add-on to hand the request to the browser's own passkey support instead.
+    private static JsonObject Fallback() => Ok(new JsonObject { ["fallback"] = true });
+
+    private static JsonObject DomError(string name, string message) => Ok(new JsonObject { ["error"] = name, ["message"] = message });
+
+    private static string Str(JsonObject o, string key) => o[key]?.GetValue<string>() ?? "";
+
+    private async Task<JsonObject> PasskeyCreateAsync(Uri page, JsonObject request)
+    {
+        var rpId = Str(request, "rpId");
+        var challenge = Str(request, "challenge");
+        var userHandle = Str(request, "userId");
+        var username = Str(request, "userName");
+        if (!Passkeys.IsValidRpId(page, rpId) || challenge.Length == 0 || userHandle.Length == 0) return Fallback();
+
+        var exclude = (request["exclude"] as JsonArray)?.Select(n => n?.GetValue<string>()).ToHashSet() ?? new HashSet<string?>();
+        var all = _vault.GetEntries().Where(e => !e.IsTrashed).ToList();
+        if (all.Any(e => Passkeys.Of(e.Data) is { } p && exclude.Contains(p.CredentialId)))
+            return DomError("InvalidStateError", "A passkey for this account is already saved in VaultKeeper.");
+
+        if (!await WindowsHello.IsAvailableAsync()) return Fallback();
+        if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: save a passkey for {rpId}" + (username.Length > 0 ? $" ({username})" : "")))
+            return Fallback(); // cancelled: let the browser offer its own options
+        if (!_vault.IsUnlocked) return Fallback();
+
+        var created = Passkeys.Create(page, rpId, userHandle, username, challenge);
+        // Add it to the saved login for this site and user, if there is one without a passkey.
+        var existing = _vault.FindEntriesForUrl(page).FirstOrDefault(e =>
+            Passkeys.Of(e.Data) is null && e.Data.Username.Trim().Equals(username.Trim(), StringComparison.OrdinalIgnoreCase));
+        string title;
+        if (existing is not null)
+        {
+            var data = existing.Data.Clone();
+            Passkeys.Store(data, created.Passkey);
+            _vault.UpdateEntry(existing, data, existing.FolderId);
+            title = existing.Title;
+        }
+        else
+        {
+            var data = new EntryData
+            {
+                Title = rpId,
+                Username = username,
+                Url = Passkeys.Origin(page),
+                Tags = new List<string> { "passkey" },
+                IconGlyph = "\uE8D7",
+            };
+            Passkeys.Store(data, created.Passkey);
+            title = _vault.CreateEntry(data, null, "Passkey saved from the browser").Title;
+        }
+        _window.NotifyExternalChange($"Saved a passkey for {title}.");
+        _window.MarkActivity();
+        return Ok(new JsonObject
+        {
+            ["credentialId"] = created.Passkey.CredentialId,
+            ["clientDataJSON"] = Passkeys.B64Url(created.ClientData),
+            ["attestationObject"] = Passkeys.B64Url(created.AttestationObject),
+            ["authenticatorData"] = Passkeys.B64Url(created.AuthenticatorData),
+            ["publicKey"] = Passkeys.B64Url(created.PublicKeySpki),
+        });
+    }
+
+    private async Task<JsonObject> PasskeyGetAsync(Uri page, JsonObject request)
+    {
+        var rpId = Str(request, "rpId");
+        var challenge = Str(request, "challenge");
+        if (!Passkeys.IsValidRpId(page, rpId) || challenge.Length == 0) return Fallback();
+        var allow = (request["allow"] as JsonArray)?.Select(n => n?.GetValue<string>()).Where(x => !string.IsNullOrEmpty(x)).ToHashSet()
+                    ?? new HashSet<string?>();
+
+        var matches = _vault.GetEntries()
+            .Where(e => !e.IsTrashed)
+            .Select(e => (Entry: e, Key: Passkeys.Of(e.Data)))
+            .Where(x => x.Key is not null && x.Key.RpId.Equals(rpId, StringComparison.OrdinalIgnoreCase)
+                        && (allow.Count == 0 || allow.Contains(x.Key.CredentialId)))
+            .ToList();
+        if (matches.Count == 0) return Fallback();
+
+        var chosen = matches[0];
+        if (matches.Count > 1)
+        {
+            var pick = await ChoosePasskeyAsync(rpId, matches.Select(m => m.Entry).ToList());
+            if (pick is null) return DomError("NotAllowedError", "The sign-in was cancelled.");
+            chosen = matches.First(m => m.Entry.Id == pick.Id);
+        }
+
+        if (!await WindowsHello.IsAvailableAsync()) return Fallback();
+        var who = chosen.Key!.Username.Length > 0 ? chosen.Key.Username : chosen.Entry.Title;
+        if (!await WindowsHello.VerifyAsync(_window, $"VaultKeeper: sign in to {rpId} as {who} with a passkey"))
+            return DomError("NotAllowedError", "The fingerprint check was cancelled.");
+        if (!_vault.IsUnlocked) return DomError("NotAllowedError", "VaultKeeper locked while waiting.");
+
+        var assertion = Passkeys.Sign(chosen.Key, page, challenge);
+        _window.MarkActivity();
+        return Ok(new JsonObject
+        {
+            ["credentialId"] = chosen.Key.CredentialId,
+            ["clientDataJSON"] = Passkeys.B64Url(assertion.ClientData),
+            ["authenticatorData"] = Passkeys.B64Url(assertion.AuthenticatorData),
+            ["signature"] = Passkeys.B64Url(assertion.Signature),
+            ["userHandle"] = chosen.Key.UserHandle,
+        });
+    }
+
+    private async Task<VaultEntry?> ChoosePasskeyAsync(string rpId, List<VaultEntry> entries)
+    {
+        if (_window.Content?.XamlRoot is not XamlRoot root) return null;
+        _window.Activate();
+        var list = new ListView { ItemsSource = entries, SelectedIndex = 0, SelectionMode = ListViewSelectionMode.Single };
+        list.DisplayMemberPath = nameof(VaultEntry.Subtitle);
+        var dialog = new ContentDialog
+        {
+            Title = $"Choose a passkey for {rpId}",
+            Content = list,
+            PrimaryButtonText = "Sign in",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = root,
+        };
+        try
+        {
+            return await dialog.ShowAsync() == ContentDialogResult.Primary ? list.SelectedItem as VaultEntry : null;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 

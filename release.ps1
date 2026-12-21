@@ -1,4 +1,4 @@
-# Builds a VaultKeeper release into .\dist: the Windows installer and the Firefox add-on package.
+# Builds a VaultKeeper release into .\dist: the Windows installer and the Firefox, Chrome and Edge add-on packages.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $log = Join-Path $PSScriptRoot "release-log.txt"
@@ -49,6 +49,12 @@ try {
     $zip = "dist\VaultKeeper-Firefox-$version.zip"
     if (Test-Path $zip) { Remove-Item $zip }
     Compress-Archive -Path FirefoxExtension\* -DestinationPath $zip
+
+    Log "=== Chrome and Edge add-on package ==="
+    $czip = "dist\VaultKeeper-ChromeEdge-$version.zip"
+    if (Test-Path $czip) { Remove-Item $czip }
+    if (-not (Test-Path publish\win-x64\ChromeExtension\background.js)) { throw "publish\win-x64\ChromeExtension is incomplete." }
+    Compress-Archive -Path publish\win-x64\ChromeExtension\* -DestinationPath $czip
 
     Log "=== RELEASE OK ==="
     Get-ChildItem dist | ForEach-Object { Log ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }

@@ -28,6 +28,11 @@ public static class SettingsDialog
         var recycle = Combo("Delete entries in the recycle bin for good after", current.RecycleBinDays,
             new Choice(7, "7 days"), new Choice(30, "30 days"), new Choice(90, "90 days"), new Choice(0, "Never (empty it yourself)"));
 
+        var hotkeyChoices = new List<Choice> { new(0, "Off") };
+        for (int i = 0; i < AutoTypeHotkey.Choices.Length; i++) hotkeyChoices.Add(new Choice(i + 1, AutoTypeHotkey.Choices[i].Label));
+        int currentHotkey = Array.FindIndex(AutoTypeHotkey.Choices, c => c.Label == current.AutoTypeHotkey) + 1;
+        var hotkey = Combo("Auto-type hotkey (types the matching login into the app in front)", currentHotkey, hotkeyChoices.ToArray());
+
         var panel = new StackPanel { Spacing = 16, MinWidth = 420 };
         panel.Children.Add(Heading("Locking"));
         panel.Children.Add(lockAfter);
@@ -37,6 +42,17 @@ public static class SettingsDialog
         panel.Children.Add(clipboard);
         panel.Children.Add(Heading("Recycle bin"));
         panel.Children.Add(recycle);
+        panel.Children.Add(Heading("Auto-type"));
+        panel.Children.Add(hotkey);
+        panel.Children.Add(new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.7,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Text = "Click into a login box in any app, press the hotkey and confirm with your fingerprint. VaultKeeper picks the entry whose " +
+                   "name or website appears in the window title, or asks you. An entry can set its own keys in a custom field named " +
+                   "\"Auto-Type\" (e.g. {USERNAME}{TAB}{PASSWORD}{ENTER}) and the window to match in \"Auto-Type Window\" (e.g. *Remote Desktop*).",
+        });
         panel.Children.Add(new TextBlock
         {
             Text = "These settings apply to this PC only.",
@@ -61,6 +77,8 @@ public static class SettingsDialog
         updated.LockOnSleep = onSleep.IsOn;
         updated.ClipboardClearSeconds = Selected(clipboard, current.ClipboardClearSeconds);
         updated.RecycleBinDays = Selected(recycle, current.RecycleBinDays);
+        int hk = Selected(hotkey, currentHotkey);
+        updated.AutoTypeHotkey = hk > 0 && hk <= AutoTypeHotkey.Choices.Length ? AutoTypeHotkey.Choices[hk - 1].Label : "";
         vault.SaveSettings(updated);
         return true;
     }

@@ -12,6 +12,8 @@ public static class BrowserBridge
 {
     public const string HostName = "com.vaultkeeper.bridge";
     public const string ExtensionId = "vaultkeeper@winctrlaltdel";
+    /// <summary>Chrome/Edge extension ID, fixed by the "key" in ChromeExtension\manifest.json.</summary>
+    public const string ChromiumExtensionId = "fdblnglfcnaigjmdldfdmkeikcofhdik";
     public static string PipeName => "VaultKeeper.Browser." + Environment.UserName;
 
     public static JsonObject Ok(JsonObject? extra = null)
@@ -34,7 +36,8 @@ public static class NativeMessagingHost
 {
     public static bool IsNativeMessagingLaunch(string[] args) =>
         args.Any(a => a.Equals(BrowserBridge.ExtensionId, StringComparison.OrdinalIgnoreCase) ||
-                      a.EndsWith(FirefoxRegistration.ManifestFileName, StringComparison.OrdinalIgnoreCase));
+                      a.EndsWith(FirefoxRegistration.ManifestFileName, StringComparison.OrdinalIgnoreCase) ||
+                      a.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase));
 
     public static int Run()
     {
@@ -153,6 +156,64 @@ public static class FirefoxRegistration
     }
 
     /// <summary>Keeps the registered exe path current if the app was moved or rebuilt elsewhere.</summary>
+    public static void RefreshIfRegistered()
+    {
+        try
+        {
+            if (IsRegistered) Register();
+        }
+        catch { /* not critical */ }
+    }
+}
+
+/// <summary>Registers VaultKeeper.exe as a native messaging host for Chrome and Edge (current user).</summary>
+public static class ChromiumRegistration
+{
+    public const string ManifestFileName = "chromium-native-host.json";
+    private static readonly string[] RegistryPaths =
+    {
+        @"Software\Google\Chrome\NativeMessagingHosts\" + BrowserBridge.HostName,
+        @"Software\Microsoft\Edge\NativeMessagingHosts\" + BrowserBridge.HostName,
+    };
+
+    public static string ManifestPath => Path.Combine(VaultService.Instance.DataFolder, ManifestFileName);
+
+    /// <summary>The unpacked extension next to the app (Load unpacked → this folder).</summary>
+    public static string ExtensionFolder => Path.Combine(AppContext.BaseDirectory, "ChromeExtension");
+
+    public static bool IsRegistered
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RegistryPaths[0]);
+            return key?.GetValue("") is string path && File.Exists(path);
+        }
+    }
+
+    public static void Register()
+    {
+        var manifest = new JsonObject
+        {
+            ["name"] = BrowserBridge.HostName,
+            ["description"] = "VaultKeeper auto-login bridge",
+            ["path"] = Environment.ProcessPath,
+            ["type"] = "stdio",
+            ["allowed_origins"] = new JsonArray($"chrome-extension://{BrowserBridge.ChromiumExtensionId}/"),
+        };
+        File.WriteAllText(ManifestPath, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        foreach (var path in RegistryPaths)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(path);
+            key.SetValue("", ManifestPath);
+        }
+    }
+
+    public static void Unregister()
+    {
+        foreach (var path in RegistryPaths) Registry.CurrentUser.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
+        try { File.Delete(ManifestPath); } catch { /* already gone */ }
+    }
+
     public static void RefreshIfRegistered()
     {
         try

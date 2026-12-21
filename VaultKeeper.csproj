@@ -20,11 +20,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Release: b1.5 (beta) -->
-    <Version>1.5.0-beta</Version>
-    <AssemblyVersion>1.5.0.0</AssemblyVersion>
-    <FileVersion>1.5.0.0</FileVersion>
-    <InformationalVersion>b1.5</InformationalVersion>
+    <!-- Release: b1.6 (beta) -->
+    <Version>1.6.0-beta</Version>
+    <AssemblyVersion>1.6.0.0</AssemblyVersion>
+    <FileVersion>1.6.0.0</FileVersion>
+    <InformationalVersion>b1.6</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
     <Company>WinCtrlAltDel</Company>
@@ -37,6 +37,8 @@
   <ItemGroup>
     <!-- Ship the Firefox add-on next to the app so it can be loaded from there. -->
     <None Update="FirefoxExtension\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Chrome / Edge: own manifest and icon, scripts shared with the Firefox add-on. -->
+    <None Update="ChromeExtension\manifest.json;ChromeExtension\icon-128.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\VaultKeeper.ico" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\icon-128.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Assets\eff_large_wordlist.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -67,6 +69,17 @@
     dotnet publish of an unpackaged WinUI app leaves out the app's own .pri (its compiled XAML and
     resources), and the app then closes right after starting. Copy it into the publish folder.
   -->
+  <!-- The Chrome / Edge extension shares its scripts with the Firefox add-on. -->
+  <ItemGroup>
+    <SharedExtensionFile Include="FirefoxExtension\*.js;FirefoxExtension\popup.html;FirefoxExtension\icon.svg" />
+  </ItemGroup>
+  <Target Name="CopySharedExtensionFiles" AfterTargets="Build">
+    <Copy SourceFiles="@(SharedExtensionFile)" DestinationFolder="$(OutDir)ChromeExtension" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopySharedExtensionFilesToPublish" AfterTargets="Publish">
+    <Copy SourceFiles="@(SharedExtensionFile)" DestinationFolder="$(PublishDir)ChromeExtension" />
+  </Target>
+
   <Target Name="CopyAppPriToPublishDir" AfterTargets="Publish">
     <Copy SourceFiles="$(OutDir)$(TargetName).pri" DestinationFolder="$(PublishDir)"
           Condition="Exists('$(OutDir)$(TargetName).pri')" />

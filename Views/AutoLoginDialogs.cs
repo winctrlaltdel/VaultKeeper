@@ -230,5 +230,62 @@ public static class AutoLoginDialogs
         }.ShowAsync();
     }
 
+    // ================================================================ Chrome and Edge
+
+    public static async Task ShowChromiumAsync(XamlRoot root)
+    {
+        var vault = VaultService.Instance;
+        var panel = new StackPanel { Spacing = 12, MaxWidth = 540 };
+        panel.Children.Add(Paragraph(
+            "The same auto-login, 2FA code fill, save prompt and passkeys as in Firefox, for Google Chrome and Microsoft Edge. " +
+            "The extension isn't in the Chrome Web Store or Edge Add-ons yet, so it's loaded as an unpacked extension."));
+
+        var connected = new InfoBar { IsClosable = false };
+        var connectButton = new Button();
+        panel.Children.Add(connected);
+        void Refresh()
+        {
+            bool registered = ChromiumRegistration.IsRegistered;
+            connected.IsOpen = true;
+            connected.Severity = registered ? InfoBarSeverity.Success : InfoBarSeverity.Informational;
+            connected.Title = registered ? "Chrome and Edge can reach VaultKeeper" : "Step 1: let Chrome and Edge reach VaultKeeper";
+            connected.Message = registered
+                ? $"Connected browser add-ons (all browsers): {vault.PairedBrowserCount}."
+                : "Click \"Connect Chrome and Edge\". This registers VaultKeeper with both browsers for your Windows account.";
+            connectButton.Content = registered ? "Disconnect Chrome and Edge" : "Connect Chrome and Edge";
+        }
+        connectButton.Click += (_, _) =>
+        {
+            if (ChromiumRegistration.IsRegistered) ChromiumRegistration.Unregister();
+            else ChromiumRegistration.Register();
+            Refresh();
+        };
+        panel.Children.Add(connectButton);
+
+        panel.Children.Add(new TextBlock { Text = "Step 2: load the extension", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        panel.Children.Add(Paragraph(
+            "Open chrome://extensions (or edge://extensions), turn on Developer mode, click \"Load unpacked\" and choose this folder. " +
+            "Unlike Firefox's temporary add-ons, it stays installed when the browser restarts."));
+        var path = new TextBox { Text = ChromiumRegistration.ExtensionFolder, IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
+        var copy = new Button { Content = "Copy path" };
+        copy.Click += (_, _) => ClipboardService.Copy(path.Text);
+        panel.Children.Add(path);
+        panel.Children.Add(copy);
+
+        panel.Children.Add(new TextBlock { Text = "Step 3: connect the extension", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        panel.Children.Add(Paragraph(
+            "Click the VaultKeeper button in the browser's toolbar (pin it from the puzzle-piece menu), then \"Connect\", and approve it " +
+            "here after checking that both show the same code."));
+
+        Refresh();
+        await new ContentDialog
+        {
+            Title = "Chrome and Edge auto-login",
+            Content = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Thickness(0, 0, 12, 0) },
+            CloseButtonText = "Close",
+            XamlRoot = root,
+        }.ShowAsync();
+    }
+
     private static TextBlock Paragraph(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 }

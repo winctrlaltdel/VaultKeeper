@@ -19,6 +19,8 @@ public sealed class AppSettings
     public string? BackupFolder { get; set; }
     /// <summary>How many automatic backups to keep.</summary>
     public int BackupKeep { get; set; } = 10;
+    /// <summary>Global auto-type hotkey label (see AutoTypeHotkey.Choices); empty = off.</summary>
+    public string AutoTypeHotkey { get; set; } = "Ctrl+Alt+A";
 
     public AppSettings Copy() => FromJson(ToJson());
 

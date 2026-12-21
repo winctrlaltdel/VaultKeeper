@@ -20,11 +20,15 @@
     <Compile Include="..\..\Services\ImportExport.cs" Link="Linked\ImportExport.cs" />
     <Compile Include="..\..\Services\Totp.cs" Link="Linked\Totp.cs" />
     <Compile Include="..\..\Services\PasswordHealth.cs" Link="Linked\PasswordHealth.cs" />
+    <Compile Include="..\..\Services\AutoTypeSequence.cs" Link="Linked\AutoTypeSequence.cs" />
+    <Compile Include="..\..\Services\Passkeys.cs" Link="Linked\Passkeys.cs" />
+    <Compile Include="..\..\Services\SshAgent.cs" Link="Linked\SshAgent.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.*" />
     <PackageReference Include="pt.KeePassLibStd" Version="2.50.0.4849" />
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="System.Formats.Cbor" Version="10.0.*" />
   </ItemGroup>
 </Project>
