@@ -101,7 +101,16 @@ public sealed partial class VaultService
         Directory.CreateDirectory(dir);
         var temp = Path.Combine(dir, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp");
         File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, overwrite: true);
+        try
+        {
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (IOException)
+        {
+            // Some network mounts (e.g. KDE's kio-fuse) can't replace a file by renaming over it.
+            File.WriteAllBytes(path, bytes);
+            TryDelete(temp);
+        }
     }
 
     /// <summary>Starts sharing a folder: writes a new share file and remembers the link.</summary>

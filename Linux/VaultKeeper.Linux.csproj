@@ -23,6 +23,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- No advisory flock() on files: some network mounts (kio-fuse, sshfs) don't support it. VaultKeeper keeps a
+         single instance itself. -->
+    <RuntimeHostConfigurationOption Include="System.IO.DisableFileLocking" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Core\VaultKeeper.Core.csproj" />
     <!-- YubiKey challenge-response works on Linux too (needs the YubiKey udev rules). -->
     <Compile Include="..\Services\YubiKeyHelper.cs" Link="Services\YubiKeyHelper.cs" />

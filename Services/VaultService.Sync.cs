@@ -287,8 +287,17 @@ public sealed partial class VaultService
             Directory.CreateDirectory(Path.GetDirectoryName(cloudFile)!);
             // Write next to the target, then swap in one step, so the provider never uploads half a file.
             var uploading = cloudFile + ".uploading";
-            File.Copy(snapshot, uploading, overwrite: true);
-            File.Move(uploading, cloudFile, overwrite: true);
+            CopyFilePortable(snapshot, uploading);
+            try
+            {
+                File.Move(uploading, cloudFile, overwrite: true);
+            }
+            catch (IOException)
+            {
+                // Some network mounts (e.g. KDE's kio-fuse) can't replace a file by renaming over it.
+                CopyFilePortable(uploading, cloudFile);
+                TryDelete(uploading);
+            }
         }
         finally
         {
@@ -372,8 +381,35 @@ public sealed partial class VaultService
     private string CopyToTemp(string source, string tag)
     {
         var path = Path.Combine(DataFolder, $"sync-{tag}.tmp");
-        File.Copy(source, path, overwrite: true);
+        CopyFilePortable(source, path);
         return path;
+    }
+
+    /// <summary>
+    /// File.Copy, falling back to a plain read-and-write copy. On Linux, File.Copy tries a clone ioctl first, and
+    /// FUSE mounts such as KDE's kio-fuse (smb:// folders opened in Dolphin) answer it with "Inappropriate ioctl for
+    /// device" instead of an error .NET falls back from.
+    /// </summary>
+    internal static void CopyFilePortable(string source, string destination)
+    {
+        try
+        {
+            File.Copy(source, destination, overwrite: true);
+            return;
+        }
+        catch (IOException) when (!OperatingSystem.IsWindows())
+        {
+        }
+        catch (UnauthorizedAccessException) when (!OperatingSystem.IsWindows())
+        {
+        }
+
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920))
+        using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 81920))
+        {
+            input.CopyTo(output);
+            output.Flush();
+        }
     }
 
     private static void TryDelete(string path)
