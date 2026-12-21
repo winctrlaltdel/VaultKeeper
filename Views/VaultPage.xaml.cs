@@ -177,6 +177,11 @@ public sealed partial class VaultPage : Page
         if (await SettingsDialog.ShowAsync(XamlRoot)) ShowToast("Settings saved.");
     }
 
+    private async void Training_Click(object sender, RoutedEventArgs e)
+    {
+        if (await TrainingDialog.ShowAsync(XamlRoot) is { } message) ShowToast(message, InfoBarSeverity.Informational);
+    }
+
     private async void Biometric_Click(object sender, RoutedEventArgs e)
     {
         var message = await AutoLoginDialogs.ShowBiometricSetupAsync(XamlRoot);

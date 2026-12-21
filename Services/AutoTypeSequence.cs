@@ -19,6 +19,59 @@ public static class AutoTypeSequence
 {
     public const string FieldName = "Auto-Type";
     public const string WindowFieldName = "Auto-Type Window";
+    /// <summary>The program (e.g. "UniFi OS Server.exe") an entry was trained for in Training.</summary>
+    public const string AppFieldName = "Auto-Type App";
+
+    /// <summary>Ready-made sequences offered in Training.</summary>
+    public static readonly (string Label, string Sequence)[] Presets =
+    {
+        ("Username, Tab, Password, Enter", "{USERNAME}{TAB}{PASSWORD}{ENTER}"),
+        ("Password, Enter (the app already shows the username)", "{PASSWORD}{ENTER}"),
+        ("Username, Enter, wait, Password, Enter (two screens)", "{USERNAME}{ENTER}{DELAY 1500}{PASSWORD}{ENTER}"),
+        ("Username, Tab, Password, Tab, 2FA code, Enter", "{USERNAME}{TAB}{PASSWORD}{TAB}{TOTP}{ENTER}"),
+        ("Username, Tab, Password (don't press Enter)", "{USERNAME}{TAB}{PASSWORD}"),
+    };
+
+    private static string? Field(EntryData data, string name) =>
+        data.Fields.FirstOrDefault(f => f.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase) && f.Value.Trim().Length > 0)?.Value.Trim();
+
+    public static string? TrainedApp(EntryData data) => Field(data, AppFieldName);
+    public static string? WindowPattern(EntryData data) => Field(data, WindowFieldName);
+
+    /// <summary>Was this entry trained for an app or window (in Training, or by hand with "Auto-Type Window")?</summary>
+    public static bool IsTrained(EntryData data) => TrainedApp(data) is not null || WindowPattern(data) is not null;
+
+    /// <summary>
+    /// A copy of the entry with its training set: the program, an optional window-title pattern and the keys to type.
+    /// Null or empty values remove that field. Passing all nulls forgets the training.
+    /// </summary>
+    public static EntryData WithTraining(EntryData data, string? app, string? windowPattern, string? sequence)
+    {
+        var copy = data.Clone();
+        void Set(string name, string? value)
+        {
+            int at = copy.Fields.FindIndex(f => f.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+            copy.Fields.RemoveAll(f => f.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var field = new CustomField(name, value.Trim(), false);
+            if (at >= 0 && at <= copy.Fields.Count) copy.Fields.Insert(at, field);
+            else copy.Fields.Add(field);
+        }
+        Set(AppFieldName, app);
+        Set(WindowFieldName, windowPattern);
+        Set(FieldName, sequence);
+        return copy;
+    }
+
+    /// <summary>"C:\x\UniFi OS Server.exe" or "unifi os server" → "unifi os server".</summary>
+    public static string AppKey(string? app)
+    {
+        var name = (app ?? "").Trim();
+        int slash = Math.Max(name.LastIndexOf('\\'), name.LastIndexOf('/'));
+        if (slash >= 0) name = name[(slash + 1)..];
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        return name.ToLowerInvariant();
+    }
 
     public static string DefaultFor(EntryData data) =>
         data.Username.Length > 0 ? "{USERNAME}{TAB}{PASSWORD}{ENTER}" : "{PASSWORD}{ENTER}";
@@ -92,11 +145,18 @@ public static class AutoTypeSequence
     /// Does this entry belong to the window with this title? Matches an "Auto-Type Window" field (with * wildcards),
     /// the entry's title, or the site name from its URL (e.g. "github" for https://github.com).
     /// </summary>
-    public static bool MatchesWindow(EntryData data, string windowTitle)
+    public static bool MatchesWindow(EntryData data, string windowTitle, string? processName = null)
     {
+        var app = TrainedApp(data);
+        var pattern = WindowPattern(data);
+        if (app is not null)
+        {
+            // Trained for a program: it must be that program, and the title must fit the pattern if there is one.
+            if (processName is null || AppKey(processName) != AppKey(app)) return false;
+            return pattern is null || Wildcard(pattern, windowTitle);
+        }
         if (windowTitle.Length == 0) return false;
-        var pattern = data.Fields.FirstOrDefault(f => f.Name.Trim().Equals(WindowFieldName, StringComparison.OrdinalIgnoreCase))?.Value.Trim();
-        if (!string.IsNullOrEmpty(pattern)) return Wildcard(pattern, windowTitle);
+        if (pattern is not null) return Wildcard(pattern, windowTitle);
 
         if (data.Title.Trim().Length >= 3 && windowTitle.Contains(data.Title.Trim(), StringComparison.CurrentCultureIgnoreCase)) return true;
         var site = SiteName(data.Url);

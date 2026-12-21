@@ -283,6 +283,16 @@ Test("Auto-type sequences and window matching", () =>
     Check(!AutoTypeSequence.MatchesWindow(bank, "Notepad"), "no match");
     var rdp = new EntryData { Title = "server", Fields = { new CustomField("Auto-Type Window", "*Remote Desktop*", false) } };
     Check(AutoTypeSequence.MatchesWindow(rdp, "srv01 - Remote Desktop Connection") && !AutoTypeSequence.MatchesWindow(rdp, "server notes"), "wildcard window");
+    var unifi = AutoTypeSequence.WithTraining(new EntryData { Title = "Router", Username = "admin", Password = "x" },
+        "UniFi OS Server.exe", null, "{PASSWORD}{ENTER}");
+    Check(AutoTypeSequence.IsTrained(unifi) && AutoTypeSequence.SequenceFor(unifi) == "{PASSWORD}{ENTER}", "training stored");
+    Check(AutoTypeSequence.MatchesWindow(unifi, "UniFi OS", @"C:\Program Files\UniFi OS Server\unifi os server.exe"), "trained app match");
+    Check(!AutoTypeSequence.MatchesWindow(unifi, "Router admin - Notepad", "notepad.exe"), "trained app ignores other apps");
+    var narrowed = AutoTypeSequence.WithTraining(unifi, "unifi os server", "*Sign in*", "{PASSWORD}{ENTER}");
+    Check(AutoTypeSequence.MatchesWindow(narrowed, "UniFi - Sign in", "UniFi OS Server.exe")
+          && !AutoTypeSequence.MatchesWindow(narrowed, "UniFi - Dashboard", "UniFi OS Server.exe"), "trained app + window pattern");
+    var forgotten = AutoTypeSequence.WithTraining(narrowed, null, null, null);
+    Check(!AutoTypeSequence.IsTrained(forgotten) && forgotten.Fields.Count == 0, "training forgotten");
 });
 
 Test("Passkeys: create, sign and verify", () =>

@@ -33,6 +33,12 @@ public static class SettingsDialog
         int currentHotkey = Array.FindIndex(AutoTypeHotkey.Choices, c => c.Label == current.AutoTypeHotkey) + 1;
         var hotkey = Combo("Auto-type hotkey (types the matching login into the app in front)", currentHotkey, hotkeyChoices.ToArray());
 
+        var offerSignIn = new ToggleSwitch
+        {
+            Header = "Offer to sign in when an app's window matches a login (set them up in Training)",
+            IsOn = current.OfferAutoTypeSignIn,
+        };
+
         var panel = new StackPanel { Spacing = 16, MinWidth = 420 };
         panel.Children.Add(Heading("Locking"));
         panel.Children.Add(lockAfter);
@@ -44,6 +50,7 @@ public static class SettingsDialog
         panel.Children.Add(recycle);
         panel.Children.Add(Heading("Auto-type"));
         panel.Children.Add(hotkey);
+        panel.Children.Add(offerSignIn);
         panel.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
@@ -73,6 +80,7 @@ public static class SettingsDialog
 
         var updated = current.Copy();
         updated.AutoLockMinutes = Selected(lockAfter, current.AutoLockMinutes);
+        updated.OfferAutoTypeSignIn = offerSignIn.IsOn;
         updated.LockOnWindowsLock = onWindowsLock.IsOn;
         updated.LockOnSleep = onSleep.IsOn;
         updated.ClipboardClearSeconds = Selected(clipboard, current.ClipboardClearSeconds);

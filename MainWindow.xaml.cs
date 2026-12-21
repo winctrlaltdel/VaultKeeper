@@ -149,6 +149,7 @@ public sealed partial class MainWindow : Window
 
     public void LockVault()
     {
+        HideSignInPrompt();
         CloseOpenPopups();
         SshAgent.RemoveAll();
         _ = ClipboardService.ClearIfOursAsync();

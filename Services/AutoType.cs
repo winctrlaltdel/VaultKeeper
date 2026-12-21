@@ -109,6 +109,54 @@ public static class KeyboardTyper
         return pid;
     }
 
+    /// <summary>The program's file name, e.g. "UniFi OS Server.exe" ("" if Windows won't say).</summary>
+    public static string ProcessName(IntPtr hwnd)
+    {
+        var pid = ProcessId(hwnd);
+        if (pid == 0) return "";
+        var process = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (process == IntPtr.Zero) return "";
+        try
+        {
+            var sb = new StringBuilder(1024);
+            int size = sb.Capacity;
+            return QueryFullProcessImageName(process, 0, sb, ref size) ? Path.GetFileName(sb.ToString(0, size)) : "";
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    public static bool IsWindow(IntPtr hwnd) => hwnd != IntPtr.Zero && IsWindowNative(hwnd);
+
+    /// <summary>An app window someone could sign in to.</summary>
+    public sealed record AppWindowInfo(IntPtr Handle, string Title, string ProcessName)
+    {
+        public string Label => $"{Title}  ({ProcessName})";
+    }
+
+    /// <summary>The visible top-level windows of other apps, front to back.</summary>
+    public static List<AppWindowInfo> ListAppWindows()
+    {
+        var list = new List<AppWindowInfo>();
+        uint own = (uint)Environment.ProcessId;
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd) || GetWindow(hwnd, 4 /* GW_OWNER */) != IntPtr.Zero) return true;
+            long exStyle = GetWindowLongPtr(hwnd, -20 /* GWL_EXSTYLE */).ToInt64();
+            if ((exStyle & 0x80 /* WS_EX_TOOLWINDOW */) != 0) return true;
+            if (DwmGetWindowAttribute(hwnd, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            var title = WindowTitle(hwnd).Trim();
+            if (title.Length == 0 || ProcessId(hwnd) == own) return true;
+            var name = ProcessName(hwnd);
+            if (name.Length == 0 || (name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) && title == "Program Manager")) return true;
+            list.Add(new AppWindowInfo(hwnd, title, name));
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
     /// <summary>Brings the window back to the front; true once it's the foreground window.</summary>
     public static async Task<bool> ActivateAsync(IntPtr hwnd)
     {
@@ -203,4 +251,14 @@ public static class KeyboardTyper
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("user32.dll", EntryPoint = "IsWindow")] private static extern bool IsWindowNative(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out int value, int size);
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
 }

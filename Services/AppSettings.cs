@@ -21,6 +21,10 @@ public sealed class AppSettings
     public int BackupKeep { get; set; } = 10;
     /// <summary>Global auto-type hotkey label (see AutoTypeHotkey.Choices); empty = off.</summary>
     public string AutoTypeHotkey { get; set; } = "Ctrl+Alt+A";
+    /// <summary>Offer to sign in when an app whose window matches an entry comes to the front (Windows).</summary>
+    public bool OfferAutoTypeSignIn { get; set; } = true;
+    /// <summary>Apps (process names) the user asked never to get a sign-in offer for.</summary>
+    public List<string> SignInOfferIgnoredApps { get; set; } = new();
 
     public AppSettings Copy() => FromJson(ToJson());
 

@@ -2,7 +2,20 @@
 
 All notable changes to VaultKeeper.
 
-## v1.2 — Select several entries (December 21, 2026)
+## v1.3 — Sign in to desktop apps (unreleased)
+
+### New
+- **Training** (More options → Training…): teach VaultKeeper the sign-in screens of programs on your PC, such as
+  UniFi OS Server. Pick the app's window, the login and what to type (for example just the password and Enter when
+  the app already shows the username), press **Test now** to try it, and save. The training is kept on the entry, so
+  it syncs to your other PCs.
+- **Sign-in offers** on Windows: when an app whose window matches a login comes to the front, a small notice in the
+  corner offers to sign in. Press **Sign in**, confirm with your fingerprint and VaultKeeper types the login.
+  **Not now** hides it for that window, **Never for this app** stops it for that program (undo it in Training), and
+  Settings has a switch to turn the offers off. Browsers are left to the browser extensions.
+- The auto-type hotkey uses what you trained too, and prefers a login trained for the app in front.
+
+## v1.2 — Select several entries
 
 ### New
 - **Select several entries at once** on Windows and Linux: Ctrl-click adds or removes an entry, Shift-click selects
