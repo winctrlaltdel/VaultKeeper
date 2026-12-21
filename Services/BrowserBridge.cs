@@ -178,10 +178,12 @@ public sealed partial class BrowserBridgeServer
         using (server)
         {
             var utf8 = new UTF8Encoding(false);
-            using var reader = new StreamReader(server, utf8, false, 4096, leaveOpen: true);
-            using var writer = new StreamWriter(server, utf8, leaveOpen: true) { AutoFlush = true };
+            // The writer is created and disposed inside the try: disposing it flushes, and that throws
+            // "Pipe is broken" when the browser has already closed the relay.
             try
             {
+                using var reader = new StreamReader(server, utf8, false, 4096, leaveOpen: true);
+                using var writer = new StreamWriter(server, utf8, leaveOpen: true) { AutoFlush = true };
                 string? line;
                 while ((line = await reader.ReadLineAsync(token)) is not null)
                 {

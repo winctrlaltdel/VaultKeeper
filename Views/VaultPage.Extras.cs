@@ -441,21 +441,21 @@ public sealed partial class VaultPage
 {
     private FolderNavItem? _draggedFolder;
 
-    private void Folder_DragStarting(UIElement sender, DragStartingEventArgs args)
+    private void FoldersList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not FolderNavItem { Kind: NavKind.Folder } nav)
+        // Only real folders can be moved; "All items", "Recycle bin" and the other views stay put.
+        if (e.Items.FirstOrDefault() is not FolderNavItem { Kind: NavKind.Folder } nav)
         {
-            args.Cancel = true;
+            e.Cancel = true;
             return;
         }
         _draggedFolder = nav;
         _draggedEntry = null;
-        args.Data.SetText(nav.Name);
-        args.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
-        args.AllowedOperations = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+        e.Data.SetText(nav.Name);
+        e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
     }
 
-    private void Folder_DropCompleted(UIElement sender, DropCompletedEventArgs args) => _draggedFolder = null;
+    private void FoldersList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) => _draggedFolder = null;
 
     private bool CanDropFolderOn(FolderNavItem? nav) => _draggedFolder is not null && CanDropFolderOn(nav, _draggedFolder);
 

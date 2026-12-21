@@ -216,14 +216,17 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- Folders are dragged through the list (CanDragItems), not CanDrag on the row: a draggable row
+                     takes the mouse press, so a left click would no longer select the folder. -->
                 <ListView x:Name="FoldersList" Grid.Row="1" SelectionMode="Single"
                           SelectionChanged="FoldersList_SelectionChanged"
+                          CanDragItems="True" DragItemsStarting="FoldersList_DragItemsStarting"
+                          DragItemsCompleted="FoldersList_DragItemsCompleted"
                           ContextRequested="FoldersList_ContextRequested" Background="Transparent">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="models:FolderNavItem">
                             <Grid ColumnSpacing="12" Padding="4,6" Margin="-4,0" CornerRadius="4" Background="Transparent"
-                                  AllowDrop="True" DragOver="Folder_DragOver" DragLeave="Folder_DragLeave" Drop="Folder_Drop"
-                                  CanDrag="{x:Bind IsFolder}" DragStarting="Folder_DragStarting" DropCompleted="Folder_DropCompleted">
+                                  AllowDrop="True" DragOver="Folder_DragOver" DragLeave="Folder_DragLeave" Drop="Folder_Drop">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
