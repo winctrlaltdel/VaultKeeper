@@ -367,6 +367,80 @@ cAAAAhAJpBLhoBf0W1yZaB/qlKxksLJHs/Y3x9Xx2xwG/XxbbiAAAAAmVjAQIDBAU=
     Check(SshAgent.HasKey(note), "found in a custom field");
 });
 
+Test("Share files: encrypt, open, wrong password", () =>
+{
+    var salt = ShareFile.NewSalt();
+    var key = ShareFile.DeriveKey("correct horse battery", salt);
+    var payload = new SharePayload { ShareId = "s1", Name = "Team", Items = { new ShareItem { Id = "a", Path = { "Sub" }, Data = new EntryData { Title = "Wiki", Password = "pw" } } } };
+    var bytes = ShareFile.Seal(payload, key, salt);
+    Check(ShareFile.SaltOf(bytes) is { } s2 && s2.AsSpan().SequenceEqual(salt), "salt stored in header");
+    var back = ShareFile.Open(bytes, key, out var err);
+    Check(err == ShareFileError.None && back?.ShareId == "s1" && back.Items[0].Data?.Title == "Wiki" && back.Items[0].Path[0] == "Sub", "round trip");
+    var wrong = ShareFile.DeriveKey("wrong password!!", salt);
+    Check(ShareFile.Open(bytes, wrong, out err) is null && err == ShareFileError.WrongPassword, "wrong password refused");
+    Check(ShareFile.Open(Encoding.UTF8.GetBytes("not a share file at all"), key, out err) is null && err == ShareFileError.NotAShareFile, "garbage refused");
+    var pw = ShareFile.NewPassword();
+    Check(pw.Length == 24 && pw.Split('-').Length == 5, "generated password shape " + pw);
+    var withHistory = new EntryData { Title = "x", Password = "new", PasswordHistory = { new PasswordHistoryItem("old", DateTimeOffset.UtcNow) }, DeletedUtc = DateTimeOffset.UtcNow };
+    Check(ShareFile.Shareable(withHistory).PasswordHistory.Count == 0 && ShareFile.Shareable(withHistory).DeletedUtc is null, "old passwords not shared");
+    Check(ShareFile.Hash(withHistory, new List<string>()) == ShareFile.Hash(new EntryData { Title = "x", Password = "new" }, new List<string>()), "hash ignores history");
+    Check(ShareFile.Hash(withHistory, new List<string>()) != ShareFile.Hash(withHistory, new List<string> { "Sub" }), "hash includes folder");
+});
+
+Test("Shared folder merge", () =>
+{
+    var now = DateTimeOffset.UtcNow;
+    var none = new List<string>();
+    EntryData D(string title, string pw = "p") => new() { Title = title, Password = pw };
+    LocalShareItem L(string id, EntryData d, DateTimeOffset? t = null) => new(id, new List<string>(), d, t ?? now.AddMinutes(-10));
+    ShareItem F(string id, EntryData d, DateTimeOffset? t = null) => new() { Id = id, Data = d, ModifiedUtc = t ?? now.AddMinutes(-10) };
+    ShareLink K(string local, EntryData d) => new() { LocalId = local, Hash = ShareFile.Hash(d, none) };
+    var noLinks = new Dictionary<string, ShareLink>();
+
+    // First sync of a new share: everything local goes into the file.
+    var r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", D("A")), L("l2", D("B")) }, new List<ShareItem>(), noLinks, now);
+    Check(r.FileChanged && r.Items.Count == 2 && r.LocalActions.Count == 0 && r.Links.Count == 2, "new share writes all entries");
+
+    // Joining: everything in the file is created here.
+    r = ShareMerge.Plan(ShareMode.TwoWay, new List<LocalShareItem>(), new[] { F("s1", D("A")), F("s2", D("B")) }, noLinks, now);
+    Check(!r.FileChanged && r.LocalActions.Count(a => a is ShareCreateLocal) == 2, "join creates entries");
+
+    var a = D("A");
+    var links = new Dictionary<string, ShareLink> { ["s1"] = K("l1", a) };
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", a) }, new[] { F("s1", a) }, links, now);
+    Check(!r.FileChanged && r.LocalActions.Count == 0, "nothing changed, nothing to do");
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", a) }, new[] { F("s1", D("A", "new")) }, links, now);
+    Check(!r.FileChanged && r.LocalActions.Single() is ShareUpdateLocal { LocalId: "l1" }, "someone else's edit comes in");
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", D("A", "mine")) }, new[] { F("s1", a) }, links, now);
+    Check(r.FileChanged && r.LocalActions.Count == 0 && r.Items.Single().Data!.Password == "mine", "my edit goes out");
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", D("A", "mine"), now.AddMinutes(-5)) }, new[] { F("s1", D("A", "theirs"), now.AddMinutes(-1)) }, links, now);
+    Check(r.LocalActions.Single() is ShareUpdateLocal && !r.FileChanged, "both edited: newer (theirs) wins");
+    r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", D("A", "mine"), now.AddMinutes(-1)) }, new[] { F("s1", D("A", "theirs"), now.AddMinutes(-5)) }, links, now);
+    Check(r.FileChanged && r.Items.Single().Data!.Password == "mine", "both edited: newer (mine) wins");
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", a) }, new[] { new ShareItem { Id = "s1", Deleted = true, ModifiedUtc = now } }, links, now);
+    Check(r.LocalActions.Single() is ShareTrashLocal { LocalId: "l1" } && r.Links.Count == 0, "deleted elsewhere goes to recycle bin here");
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new List<LocalShareItem>(), new[] { F("s1", a) }, links, now);
+    Check(r.FileChanged && r.Items.Single().Deleted && r.LocalActions.Count == 0, "deleted here leaves a tombstone");
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new List<LocalShareItem>(), new[] { F("s1", D("A", "edited")) }, links, now);
+    Check(r.LocalActions.Single() is ShareCreateLocal && !r.Items.Single().Deleted, "an edit beats a deletion");
+
+    r = ShareMerge.Plan(ShareMode.ReceiveOnly, new[] { L("l1", D("A", "mine")), L("l9", D("Private")) }, new[] { F("s1", a) }, links, now);
+    Check(!r.FileChanged && r.LocalActions.Single() is ShareUpdateLocal && r.Items.Count == 1, "receive only: file wins, nothing written");
+
+    r = ShareMerge.Plan(ShareMode.SendOnly, new[] { L("l1", a) }, new[] { F("s1", D("A", "theirs")) }, links, now);
+    Check(r.FileChanged && r.LocalActions.Count == 0 && r.Items.Single().Data!.Password == "p", "send only: mine overwrites theirs");
+
+    r = ShareMerge.Plan(ShareMode.TwoWay, new[] { L("l1", a) }, new[] { F("s1", a), new ShareItem { Id = "old", Deleted = true, ModifiedUtc = now.AddDays(-100) } }, links, now);
+    Check(r.FileChanged && r.Items.Count == 1, "old tombstones are pruned");
+});
+
 try { Directory.Delete(dir, true); } catch { }
 Console.WriteLine($"\n{passed} checks passed, {failures} failed.");
 return failures;

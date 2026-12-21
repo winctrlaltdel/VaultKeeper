@@ -143,6 +143,7 @@
                                 <MenuFlyoutItem Text="KeePass / KeePassXC database (.kdbx)…" Tag="kdbx" Click="Import_Click" />
                                 <MenuFlyoutItem Text="CSV file (Bitwarden, 1Password, LastPass, Chrome, Edge, Firefox, KeePassXC)…" Tag="csv" Click="Import_Click" />
                                 <MenuFlyoutItem Text="Bitwarden JSON export…" Tag="bitwarden" Click="Import_Click" />
+                                <MenuFlyoutItem Text="VaultKeeper share file (.vkshare)…" Tag="vkshare" Click="Import_Click" />
                             </MenuFlyoutSubItem>
                             <MenuFlyoutSubItem Text="Export">
                                 <MenuFlyoutSubItem.Icon>
@@ -151,6 +152,11 @@
                                 <MenuFlyoutItem Text="KeePass database (.kdbx, encrypted)…" Tag="kdbx" Click="Export_Click" />
                                 <MenuFlyoutItem Text="CSV file (not encrypted)…" Tag="csv" Click="Export_Click" />
                             </MenuFlyoutSubItem>
+                            <MenuFlyoutItem Text="Join a shared folder…" Click="JoinShare_Click">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE716;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Backups…" Click="Backups_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE81C;" />

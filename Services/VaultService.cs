@@ -118,6 +118,7 @@ public sealed partial class VaultService
                 _vaultKey = null;
             }
             RememberFactor(null);
+            ForgetShareKeys();
         }
     }
 

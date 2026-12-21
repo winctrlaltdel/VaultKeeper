@@ -48,6 +48,7 @@ public static class TransferDialogs
         {
             "kdbx" => await PickOpenAsync(".kdbx"),
             "bitwarden" => await PickOpenAsync(".json"),
+            "vkshare" => await ShareDialogs.PickShareFileAsync(),
             _ => await PickOpenAsync(".csv", ".txt"),
         };
         if (path is null) return false;
@@ -55,7 +56,12 @@ public static class TransferDialogs
         ImportResult result;
         try
         {
-            if (kind == "kdbx")
+            if (kind == "vkshare")
+            {
+                if (await ShareDialogs.OpenForImportAsync(root, path) is not { } opened) return false;
+                result = opened;
+            }
+            else if (kind == "kdbx")
             {
                 ImportResult? opened = null;
                 string? error = null;

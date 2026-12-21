@@ -20,11 +20,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
 
-    <!-- Release: b1.6 (beta) -->
-    <Version>1.6.0-beta</Version>
-    <AssemblyVersion>1.6.0.0</AssemblyVersion>
-    <FileVersion>1.6.0.0</FileVersion>
-    <InformationalVersion>b1.6</InformationalVersion>
+    <!-- Release: b1.7 (beta) -->
+    <Version>1.7.0-beta</Version>
+    <AssemblyVersion>1.7.0.0</AssemblyVersion>
+    <FileVersion>1.7.0.0</FileVersion>
+    <InformationalVersion>b1.7</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>VaultKeeper</Product>
     <Company>WinCtrlAltDel</Company>

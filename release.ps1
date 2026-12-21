@@ -56,6 +56,18 @@ try {
     if (-not (Test-Path publish\win-x64\ChromeExtension\background.js)) { throw "publish\win-x64\ChromeExtension is incomplete." }
     Compress-Archive -Path publish\win-x64\ChromeExtension\* -DestinationPath $czip
 
+    Log "=== Chrome Web Store package (no key) ==="
+    $szip = "dist\VaultKeeper-ChromeWebStore-$version.zip"
+    if (Test-Path $szip) { Remove-Item $szip }
+    $stage = Join-Path $env:TEMP "VaultKeeper-ChromeWebStore"
+    if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+    Copy-Item publish\win-x64\ChromeExtension $stage -Recurse
+    $m = Get-Content (Join-Path $stage "manifest.json") -Raw | ConvertFrom-Json
+    $m.PSObject.Properties.Remove("key")
+    [IO.File]::WriteAllText((Join-Path $stage "manifest.json"), ($m | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
+    Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $szip
+    Remove-Item $stage -Recurse -Force
+
     Log "=== RELEASE OK ==="
     Get-ChildItem dist | ForEach-Object { Log ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
 }

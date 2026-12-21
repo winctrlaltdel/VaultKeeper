@@ -23,6 +23,8 @@
     <Compile Include="..\..\Services\AutoTypeSequence.cs" Link="Linked\AutoTypeSequence.cs" />
     <Compile Include="..\..\Services\Passkeys.cs" Link="Linked\Passkeys.cs" />
     <Compile Include="..\..\Services\SshAgent.cs" Link="Linked\SshAgent.cs" />
+    <Compile Include="..\..\Services\CryptoService.cs" Link="Linked\CryptoService.cs" />
+    <Compile Include="..\..\Services\Sharing.cs" Link="Linked\Sharing.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.*" />

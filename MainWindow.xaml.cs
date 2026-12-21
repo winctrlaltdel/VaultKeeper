@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Cloud sync scheduling (sync on unlock, after changes, when another device uploads).</summary>
     public SyncCoordinator Sync { get; }
+    public ShareCoordinator Shares { get; }
 
     private readonly BrowserBridgeServer _browserBridge;
     private DateTime _lastActivityUtc = DateTime.UtcNow;
@@ -33,6 +34,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Sync = new SyncCoordinator(DispatcherQueue);
+        Shares = new ShareCoordinator(DispatcherQueue);
 
         // Firefox auto-login: listen for the add-on's relay, and keep its registration pointing at this exe.
         var browserHandler = new BrowserRequestHandler(this);
@@ -73,6 +75,7 @@ public sealed partial class MainWindow : Window
             Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
             Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _ = ClipboardService.ClearIfOursAsync();
+            Shares.OnLocking();
             Sync.OnLocking();
             _browserBridge.Stop();
             VaultService.Instance.AutoBackupIfDue();
@@ -115,6 +118,7 @@ public sealed partial class MainWindow : Window
         RootFrame.Navigate(typeof(VaultPage));
         RootFrame.BackStack.Clear();
         Sync.OnUnlocked();
+        Shares.OnUnlocked();
         _ = LoadTaggedSshKeysAsync();
     }
 
@@ -147,6 +151,7 @@ public sealed partial class MainWindow : Window
         CloseOpenPopups();
         SshAgent.RemoveAll();
         _ = ClipboardService.ClearIfOursAsync();
+        Shares.OnLocking();
         Sync.OnLocking();
         VaultService.Instance.AutoBackupIfDue();
         VaultService.Instance.Lock();

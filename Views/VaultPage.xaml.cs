@@ -53,6 +53,7 @@ public sealed partial class VaultPage : Page
         var sync = App.MainWindow!.Sync;
         sync.StatusChanged += Sync_StatusChanged;
         sync.RemoteChangesApplied += Sync_RemoteChangesApplied;
+        App.MainWindow!.Shares.RemoteChangesApplied += Shares_RemoteChangesApplied;
         App.MainWindow!.ExternalChange += Window_ExternalChange;
         UpdateSyncIndicator();
     }
@@ -63,6 +64,7 @@ public sealed partial class VaultPage : Page
         var sync = App.MainWindow!.Sync;
         sync.StatusChanged -= Sync_StatusChanged;
         sync.RemoteChangesApplied -= Sync_RemoteChangesApplied;
+        App.MainWindow!.Shares.RemoteChangesApplied -= Shares_RemoteChangesApplied;
         App.MainWindow!.ExternalChange -= Window_ExternalChange;
         StopTotpTimer();
     }
@@ -83,6 +85,41 @@ public sealed partial class VaultPage : Page
     {
         Reload();
         ShowToast("Synced changes from your other devices.", InfoBarSeverity.Informational);
+    }
+
+    private void Shares_RemoteChangesApplied(object? sender, int count)
+    {
+        Reload();
+        ShowToast($"Updated {count} entr{(count == 1 ? "y" : "ies")} from shared folders.", InfoBarSeverity.Informational);
+    }
+
+    private async void JoinShare_Click(object sender, RoutedEventArgs e)
+    {
+        if (await ShareDialogs.ShowJoinAsync(XamlRoot) is { } folderId)
+        {
+            Reload(FolderNavItem.KeyFor(folderId), null);
+            ShowToast("Joined the shared folder.");
+        }
+    }
+
+    private async Task ShareFolderAsync(FolderNavItem nav)
+    {
+        if (nav.FolderId is not string folderId) return;
+        if (_vault.ShareForFolder(folderId) is { } config)
+        {
+            if (await ShareDialogs.ShowStatusAsync(XamlRoot, config, App.MainWindow!.Shares)) Reload(nav.Key, _selected?.Id);
+            return;
+        }
+        if (await ShareDialogs.ShowShareFolderAsync(XamlRoot, folderId, nav.Name) is { } message)
+        {
+            Reload(nav.Key, _selected?.Id);
+            ShowToast(message);
+        }
+    }
+
+    private async Task SendEntryAsync(VaultEntry entry)
+    {
+        if (await ShareDialogs.ShowSendAsync(XamlRoot, new[] { entry }) is { } message) ShowToast(message);
     }
 
     private void UpdateSyncIndicator()
@@ -230,6 +267,7 @@ public sealed partial class VaultPage : Page
             new() { Kind = NavKind.Unfiled, Name = "No folder", Glyph = "\uE8A5", Count = _entries.Count(IsUnfiled) },
             new() { Kind = NavKind.Trash, Name = "Recycle bin", Glyph = "\uE74D", Count = _trash.Count },
         };
+        var sharedFolders = _vault.GetShares().Select(sh => sh.FolderId).ToHashSet();
         foreach (var node in FolderTree.Order(_folders))
         {
             var ids = FolderTree.SelfAndDescendants(_folders, node.Folder.Id);
@@ -240,7 +278,7 @@ public sealed partial class VaultPage : Page
                 Name = node.Folder.Name,
                 Path = node.Path,
                 Depth = node.Depth,
-                Glyph = "\uE8B7",
+                Glyph = sharedFolders.Contains(node.Folder.Id) ? "\uE716" : "\uE8B7",
                 Count = _entries.Count(e => e.FolderId is not null && ids.Contains(e.FolderId)),
             });
         }
@@ -1097,6 +1135,10 @@ public sealed partial class VaultPage : Page
             menu.Items.Add(MenuItem("Rename folder", "\uE8AC", () => _ = RenameFolderAsync(folder)));
             menu.Items.Add(BuildMoveFolderMenu(folder));
             menu.Items.Add(MenuItem("Delete folder", "\uE74D", () => _ = DeleteFolderAsync(folder)));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(_vault.ShareForFolder(folder.FolderId) is null
+                ? MenuItem("Share folder…", "\uE72D", () => _ = ShareFolderAsync(folder))
+                : MenuItem("Shared folder settings…", "\uE716", () => _ = ShareFolderAsync(folder)));
         }
 
         ShowContextMenu(menu, sender, args);
@@ -1126,6 +1168,7 @@ public sealed partial class VaultPage : Page
             }
             menu.Items.Add(MenuItem("Edit", "\uE70F", () => BeginEdit(entry)));
             menu.Items.Add(MenuItem("Clone", "\uE8C8", () => CloneEntry(entry)));
+            menu.Items.Add(MenuItem("Send securely…", "\uE72D", () => _ = SendEntryAsync(entry)));
 
             var move = new MenuFlyoutSubItem { Text = "Move to folder", Icon = new FontIcon { Glyph = "\uE8DE" } };
             var unfiled = MenuItem("No folder", "\uE8A5", () => MoveEntry(entry, null), enabled: !IsUnfiled(entry));
