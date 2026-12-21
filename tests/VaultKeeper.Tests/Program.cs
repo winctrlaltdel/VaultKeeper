@@ -216,7 +216,6 @@ Test("TOTP codes match RFC 6238", () =>
 {
     // RFC 6238 appendix B: SHA-1 secret "12345678901234567890", 8 digits.
     var t = TotpSettings.TryParse("otpauth://totp/Example:alice@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&issuer=Example")!;
-    Check(t is not null, "otpauth link parses");
     Check(t.Code(DateTimeOffset.FromUnixTimeSeconds(59)) == "94287082", "T=59 -> 94287082, got " + t.Code(DateTimeOffset.FromUnixTimeSeconds(59)));
     Check(t.Code(DateTimeOffset.FromUnixTimeSeconds(1111111109)) == "07081804", "T=1111111109");
     Check(t.Code(DateTimeOffset.FromUnixTimeSeconds(20000000000)) == "65353130", "T=20000000000");

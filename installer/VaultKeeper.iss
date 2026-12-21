@@ -1,6 +1,6 @@
 ; VaultKeeper installer (Inno Setup 6). Built by release.bat from the files in publish\win-x64.
-#define AppVersion "1.4.0"
-#define AppLabel "b1.4"
+#define AppVersion "1.5.0"
+#define AppLabel "b1.5"
 
 [Setup]
 AppId={{8F5B0E3A-6C2D-4E1F-9A7B-2D4C6E8F1A3B}

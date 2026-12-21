@@ -287,7 +287,7 @@ public static class SecurityDialogs
             <style>
               body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:#111;max-width:640px;margin:40px auto;padding:0 24px}
               h1{font-size:24px;margin-bottom:4px} .key{font:26px/1.6 Consolas,monospace;letter-spacing:1px;border:2px solid #111;border-radius:10px;padding:18px;text-align:center;margin:24px 0}
-              .muted{color:#555} li{margin:6px 0} @media print{.noprint{display:none}}
+              .muted{color:#555} li{margin:6px 0} @media print{ .noprint{display:none} }
             </style></head><body>
             <h1>VaultKeeper emergency recovery key</h1>
             <div class="muted">Made on {{created}} · PC: {{WebUtility.HtmlEncode(Environment.MachineName)}} · Windows user: {{WebUtility.HtmlEncode(Environment.UserName)}}</div>
