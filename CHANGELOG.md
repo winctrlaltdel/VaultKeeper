@@ -2,7 +2,7 @@
 
 All notable changes to VaultKeeper.
 
-## v1.2 — Select several entries (unreleased)
+## v1.2 — Select several entries (December 21, 2026)
 
 ### New
 - **Select several entries at once** on Windows and Linux: Ctrl-click adds or removes an entry, Shift-click selects

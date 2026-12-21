@@ -2,9 +2,20 @@
 
 A local password manager for Windows 11 and Linux, built with C# and SQLite: WinUI 3 on Windows, Avalonia on Linux.
 
-**Current version: v1.1** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Linux](docs/LINUX.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
+**Current version: v1.2** · [Download](https://github.com/winctrlaltdel/VaultKeeper/releases/latest) · [User guide](docs/USER_GUIDE.md) · [Linux](docs/LINUX.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
 
 ## Patch notes
+
+### v1.2 — Select several entries (December 21, 2026)
+
+Select several entries at once on Windows and Linux: Ctrl-click adds or removes an entry, Shift-click selects a
+range. Drag the selection onto a folder, "No folder" or the recycle bin, or use **Move to folder** and **Move to
+recycle bin** in the detail pane or the right-click menu. In the recycle bin you can restore or delete several
+entries together.
+
+Fix: cloud sync and shared folders work on network folders opened through KDE's Dolphin (kio-fuse).
+
+**Full Changelog**: https://github.com/winctrlaltdel/VaultKeeper/compare/v1.1...v1.2
 
 ### v1.1 — VaultKeeper for Linux (December 21, 2026)
 

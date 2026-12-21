@@ -5,7 +5,7 @@
 # To build from your own checkout instead, run packaging/linux/install.sh in the repository.
 
 pkgname=vaultkeeper
-_tag=v1.1
+_tag=v1.2
 pkgver=${_tag#v}; pkgver=${pkgver//-/}
 pkgrel=1
 pkgdesc="Password manager with an encrypted vault, 2FA codes, passkeys, cloud sync and browser auto-login"
