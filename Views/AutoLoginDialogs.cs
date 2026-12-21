@@ -238,7 +238,7 @@ public static class AutoLoginDialogs
         var panel = new StackPanel { Spacing = 12, MaxWidth = 540 };
         panel.Children.Add(Paragraph(
             "The same auto-login, 2FA code fill, save prompt and passkeys as in Firefox, for Google Chrome and Microsoft Edge. " +
-            "The extension isn't in the Chrome Web Store or Edge Add-ons yet, so it's loaded as an unpacked extension."));
+            "Install the extension from the Chrome Web Store (Edge can use it too), or load the copy that comes with VaultKeeper."));
 
         var connected = new InfoBar { IsClosable = false };
         var connectButton = new Button();
@@ -262,10 +262,14 @@ public static class AutoLoginDialogs
         };
         panel.Children.Add(connectButton);
 
-        panel.Children.Add(new TextBlock { Text = "Step 2: load the extension", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        panel.Children.Add(new TextBlock { Text = "Step 2: install the extension", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         panel.Children.Add(Paragraph(
-            "Open chrome://extensions (or edge://extensions), turn on Developer mode, click \"Load unpacked\" and choose this folder. " +
-            "Unlike Firefox's temporary add-ons, it stays installed when the browser restarts."));
+            "From the Chrome Web Store (in Edge, click \"Allow extensions from other stores\" when asked):"));
+        var store = new HyperlinkButton { Content = "Open VaultKeeper Auto-Login in the Chrome Web Store", NavigateUri = new Uri(BrowserBridge.ChromeWebStoreUrl) };
+        panel.Children.Add(store);
+        panel.Children.Add(Paragraph(
+            "Or load the copy that comes with VaultKeeper: open chrome://extensions (or edge://extensions), turn on Developer mode, " +
+            "click \"Load unpacked\" and choose this folder. Use one or the other, not both."));
         var path = new TextBox { Text = ChromiumRegistration.ExtensionFolder, IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
         var copy = new Button { Content = "Copy path" };
         copy.Click += (_, _) => ClipboardService.Copy(path.Text);

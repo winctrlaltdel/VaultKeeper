@@ -14,6 +14,9 @@ public static class BrowserBridge
     public const string ExtensionId = "vaultkeeper@winctrlaltdel";
     /// <summary>Chrome/Edge extension ID, fixed by the "key" in ChromeExtension\manifest.json.</summary>
     public const string ChromiumExtensionId = "fdblnglfcnaigjmdldfdmkeikcofhdik";
+    /// <summary>ID the Chrome Web Store gave the published extension (Edge can install it from there too).</summary>
+    public const string ChromeWebStoreExtensionId = "clhdbddackaiacioapgppcmfmbihjenn";
+    public const string ChromeWebStoreUrl = "https://chromewebstore.google.com/detail/" + ChromeWebStoreExtensionId;
     public static string PipeName => "VaultKeeper.Browser." + Environment.UserName;
 
     public static JsonObject Ok(JsonObject? extra = null)
@@ -198,7 +201,9 @@ public static class ChromiumRegistration
             ["description"] = "VaultKeeper auto-login bridge",
             ["path"] = Environment.ProcessPath,
             ["type"] = "stdio",
-            ["allowed_origins"] = new JsonArray($"chrome-extension://{BrowserBridge.ChromiumExtensionId}/"),
+            ["allowed_origins"] = new JsonArray(
+                $"chrome-extension://{BrowserBridge.ChromiumExtensionId}/",
+                $"chrome-extension://{BrowserBridge.ChromeWebStoreExtensionId}/"),
         };
         File.WriteAllText(ManifestPath, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         foreach (var path in RegistryPaths)
