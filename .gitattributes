@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep release binaries out of GitHub's source downloads (they made the source archive 600 MB).
+releases/** export-ignore

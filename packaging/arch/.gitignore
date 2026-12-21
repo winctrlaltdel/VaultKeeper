@@ -1,0 +1,7 @@
+# makepkg's build output: never commit these.
+src/
+pkg/
+*.tar.gz
+*.tar.zst
+*.pkg.tar.*
+*.log
