@@ -5,7 +5,7 @@ All notable changes to VaultKeeper.
 ## v1.3 — Sign in to desktop apps (unreleased)
 
 ### New
-- **Training** (More options → Training…): teach VaultKeeper the sign-in screens of programs on your PC, such as
+- **Training** on Windows (More options → Training…): teach VaultKeeper the sign-in screens of programs on your PC, such as
   UniFi OS Server. Pick the app's window, the login and what to type (for example just the password and Enter when
   the app already shows the username), press **Test now** to try it, and save. The training is kept on the entry, so
   it syncs to your other PCs.
