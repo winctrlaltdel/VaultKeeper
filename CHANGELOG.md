@@ -2,7 +2,7 @@
 
 All notable changes to VaultKeeper.
 
-## v1.3 — Sign in to desktop apps (unreleased)
+## v1.3 — Sign in to desktop apps
 
 ### New
 - **Training** on Windows (More options → Training…): teach VaultKeeper the sign-in screens of programs on your PC, such as
